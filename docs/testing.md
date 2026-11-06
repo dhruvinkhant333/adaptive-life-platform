@@ -10,7 +10,7 @@ npm test
 npm run build
 ```
 
-Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion and planning-state transitions, dated selectors and weekly agenda, combined filtering/sorting, independent context-specific completed visibility and legacy fallback, habit lifecycle and dated log correction, schedule validation/effective history/conflict handling, routine membership and ordering, focus recovery, preference/layout persistence, preset isolation, search, project validation, CRUD/archive/restore, task relationships and derived project progress, the v5-to-v6 habit migration, and version 1-5 backup compatibility and transactional rollback.
+Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion and planning-state transitions, dated selectors and weekly agenda, combined filtering/sorting, independent context-specific completed visibility and legacy fallback, habit lifecycle and dated log correction, schedule validation/effective history/conflict handling, daily/weekday/weekly-target progress including midweek schedule changes and rest days, routine membership and ordering, focus recovery, preference/layout persistence, preset isolation, search, project validation, CRUD/archive/restore, task relationships and derived project progress, the v5-to-v6 habit migration, and version 1-5 backup compatibility and transactional rollback.
 
 ## Browser journeys
 
@@ -26,7 +26,7 @@ Then run:
 npm run test:e2e
 ```
 
-Playwright starts Vite on `127.0.0.1:4173` and runs task/habit/focus/customization, projects, Inbox capture, Today/Upcoming/Overdue scheduling, persistent completed-task visibility across navigation and reload, task filters/sorting, search deep links, and project/task-assignment journeys in desktop and mobile Chromium, plus navigation and dialog checks. Test contexts have isolated browser storage. Browser reports and traces are generated locally and ignored by Git.
+Playwright starts Vite on `127.0.0.1:4173` and runs task/habit/focus/customization, habit schedule creation/editing and archive/restore, projects, Inbox capture, Today/Upcoming/Overdue scheduling, persistent completed-task visibility across navigation and reload, task filters/sorting, search deep links, and project/task-assignment journeys in desktop and mobile Chromium, plus navigation and dialog checks. Test contexts have isolated browser storage. Browser reports and traces are generated locally and ignored by Git.
 
 ## Scope not yet covered
 

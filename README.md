@@ -43,7 +43,7 @@ The browser suite starts its own Vite server on `127.0.0.1:4173`.
 - Task create, complete/reopen, edit, subtask check-off, delete and undo; task records are stored in IndexedDB.
 - Explicit Inbox capture, organization into the plan, and date-based Today, Upcoming, Overdue and weekly agenda views.
 - Combined task filters and sorting, including project, priority, category, tags, status, planning state and due-date range.
-- Habit creation and dated, reversible check-ins with daily, selected-weekday, or weekly-target schedules and preserved schedule history.
+- Habit creation and management with daily, selected-weekday, or weekly-target schedules, schedule-aware check-ins and weekly progress, metadata/schedule editing, and archive/restore with preserved history.
 - Optional flexible or ordered routines that reference shared habits without duplicating habit records or check-ins.
 - Timestamp-based focus timer with pause/resume/reset, recovery after reload and completed session history. Timer elapsed time does not claim that a person concentrated.
 - Global search with `Ctrl+K` / `Cmd+K`, grouped results, keyboard navigation and Escape dismissal.

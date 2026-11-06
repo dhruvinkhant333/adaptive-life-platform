@@ -472,3 +472,123 @@ test('Show completed preferences persist independently for each planning context
   await expect(page.getByLabel('Show completed')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Reopen Completed project A task' })).toBeVisible();
 });
+
+test('create, check in, edit schedules, archive, restore, and persist habits', async ({ page }) => {
+  await page.goto('/habits');
+  await expect(page.getByRole('heading', { name: 'Active habits' })).toBeVisible();
+  const weekdays = await page.evaluate(() => (new Date().getDay() + 6) % 7 + 1);
+  const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  await page.getByLabel('Habit name').fill('Phase 2 habit');
+  await page.getByLabel('Description Optional').fill('A habit used for the management journey');
+  await page.getByLabel('Schedule type').selectOption('selectedWeekdays');
+  for (let weekday = 1; weekday <= 7; weekday++) {
+    const control = page.getByLabel(weekdayNames[weekday - 1], { exact: true });
+    if (weekday === weekdays) await control.check();
+    else if (await control.isChecked()) await control.uncheck();
+  }
+  await page.getByRole('button', { name: 'Create habit' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit created.');
+  const checkIn = page.getByRole('button', { name: 'Complete Phase 2 habit today' });
+  await expect(checkIn).toBeVisible();
+  await checkIn.click();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit today' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Phase 2 habit today' }).click();
+  await page.getByRole('button', { name: 'Complete Phase 2 habit today' }).click();
+
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  const detailsDialog = page.getByRole('dialog', { name: 'Edit Phase 2 habit details' });
+  await detailsDialog.getByLabel('Habit name').fill('Phase 2 habit updated');
+  await detailsDialog.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit details saved.');
+
+  const tomorrow = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  });
+  await page.getByRole('button', { name: 'Edit schedule' }).click();
+  const scheduleDialog = page.getByRole('dialog', { name: 'Edit Phase 2 habit updated schedule' });
+  await scheduleDialog.getByLabel('Schedule type').selectOption('weeklyTarget');
+  await scheduleDialog.getByLabel('Check-ins per calendar week').selectOption('3');
+  await scheduleDialog.getByLabel('Effective date').fill(tomorrow);
+  await scheduleDialog.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(page.getByRole('status')).toContainText(`Schedule change saved for ${tomorrow}.`);
+  await expect(page.getByText(`Starts ${tomorrow}: 3 check-ins per week`)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  const archiveDialog = page.getByRole('dialog', { name: 'Archive Phase 2 habit updated?' });
+  await archiveDialog.getByRole('button', { name: 'Archive habit' }).click();
+  await expect(page.getByRole('button', { name: 'Complete Phase 2 habit updated today' })).not.toBeVisible();
+  await page.locator('details.archived-habits > summary').click();
+  await expect(page.getByText('Phase 2 habit updated', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit updated today' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit updated today' })).toBeVisible();
+  await expect(page.getByText(`Starts ${tomorrow}: 3 check-ins per week`)).toBeVisible();
+});
+
+test('edit one queued future habit schedule without changing later schedule periods', async ({ page }) => {
+  const futureDate = (offset: number) => page.evaluate((days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }, offset);
+  const firstDate = await futureDate(2);
+  const laterDate = await futureDate(6);
+
+  await page.goto('/habits');
+  await page.getByLabel('Habit name').fill('Future schedule editing');
+  await page.getByLabel('Schedule type').selectOption('weeklyTarget');
+  await page.getByLabel('Check-ins per calendar week').selectOption('3');
+  await page.getByRole('button', { name: 'Create habit' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit created.');
+  const todayKey = await page.evaluate(() => {
+    const date = new Date();
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  });
+  const indicators = page.getByRole('group', {
+    name: 'Weekly date indicators for Future schedule editing; each day identifies fixed schedule days, flexible check-in opportunities, and recorded check-ins',
+  }).getByRole('img');
+  await expect(indicators).toHaveCount(7);
+  for (let index = 0; index < 7; index++) {
+    const indicator = indicators.nth(index);
+    const label = await indicator.getAttribute('aria-label');
+    const indicatorDate = label?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    expect(indicatorDate).toBeTruthy();
+    expect(label).toContain(indicatorDate && indicatorDate < todayKey
+      ? 'Before schedule began; not scheduled'
+      : 'flexible check-in opportunity');
+    await expect(indicator).not.toHaveAttribute('aria-label', /fixed scheduled day/);
+  }
+  await page.getByRole('button', { name: 'Complete Future schedule editing today' }).click();
+  await expect(page.getByRole('img', { name: new RegExp(`${todayKey}: flexible check-in opportunity; check-in recorded`) })).toBeVisible();
+
+  const queueChange = async (date: string, target: string) => {
+    await page.getByRole('button', { name: 'Edit schedule' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit Future schedule editing schedule' });
+    await dialog.getByLabel('Schedule type').selectOption('weeklyTarget');
+    await dialog.getByLabel('Check-ins per calendar week').selectOption(target);
+    await dialog.getByLabel('Effective date').fill(date);
+    await dialog.getByRole('button', { name: 'Save schedule' }).click();
+  };
+  await queueChange(firstDate, '3');
+  await queueChange(laterDate, '5');
+  const activeHabit = page.locator('.habit-management');
+  await expect(activeHabit.getByText(`Starts ${firstDate}: 3 check-ins per week`)).toBeVisible();
+  await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
+
+  await page.getByRole('button', { name: `Edit this change for ${firstDate}` }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit Future schedule editing schedule' });
+  await expect(editDialog.getByLabel('Effective date')).toHaveValue(firstDate);
+  await expect(editDialog.getByLabel('Check-ins per calendar week')).toHaveValue('3');
+  await expect(editDialog.getByText(/replaces that scheduled rule/)).toBeVisible();
+  await editDialog.getByLabel('Check-ins per calendar week').selectOption('4');
+  await editDialog.getByRole('button', { name: 'Save schedule' }).click();
+
+  await expect(page.getByRole('status')).toContainText(`Scheduled rule replaced for ${firstDate}.`);
+  await expect(activeHabit.getByText(`Starts ${firstDate}: 4 check-ins per week`)).toBeVisible();
+  await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
+});

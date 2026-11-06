@@ -13,6 +13,7 @@ import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
 import { toDateKey } from '../../utils/dates';
 import { dailyTaskProgress } from '../../utils/dailyProgress';
 import { selectTodayTasks, setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
+import { habitIsScheduledOnDate, habitScheduleForDate, habitScheduleSummary } from '../../utils/habits';
 import { Link } from 'react-router-dom';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
@@ -28,7 +29,8 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const todayTasks = useMemo(() => selectTodayTasks(tasks, todayKey).sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority])), [tasks, todayKey]);
   const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday), [showCompletedToday, tasks, todayKey]);
   const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
-  const doneHabits = data.habits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
+  const todayHabits = data.habits.filter((habit) => habitIsScheduledOnDate(habit.id, data.habitSchedules, todayKey));
+  const doneHabits = todayHabits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
   const progress = taskProgress.percentage;
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
@@ -180,13 +182,15 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, sc
   }, [active?.status, focusRemaining]);
   const [minute, second] = [Math.floor(focusRemaining / 60_000), Math.floor((focusRemaining % 60_000) / 1000)];
   const habitLogs = data.habitLogs;
+  const todayKey = toDateKey();
+  const todayHabits = data.habits.filter((habit) => habitIsScheduledOnDate(habit.id, data.habitSchedules, todayKey));
   const completionLabel = `${completedToday} of ${scheduledToday} planned today`;
   switch (widget.type) {
     case 'welcome': return <div className="welcome-widget">
       <div className="welcome-copy"><span className="welcome-icon"><Sparkles size={18} /></span><span className="eyebrow">YOUR DAILY OVERVIEW</span>
-        <h2>Make room for what matters.</h2><p>{openSummary(scheduledToday, completedToday, overdueCount, undatedCount, doneHabits, data.habits.length)}</p>
+        <h2>Make room for what matters.</h2><p>{openSummary(scheduledToday, completedToday, overdueCount, undatedCount, doneHabits, todayHabits.length)}</p>
       </div>
-      <div className="welcome-metrics"><div className="progress-ring" style={{ '--progress': `${progress}%` } as CSSProperties & { '--progress': string }}><span>{progress}<small>%</small></span></div><div><b>{completionLabel}</b><small>{data.habits.length - doneHabits} habits left to check in</small></div></div>
+      <div className="welcome-metrics"><div className="progress-ring" style={{ '--progress': `${progress}%` } as CSSProperties & { '--progress': string }}><span>{progress}<small>%</small></span></div><div><b>{completionLabel}</b><small>{todayHabits.length - doneHabits} habits left to check in</small></div></div>
       <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
     </div>;
     case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail={`${Math.min(todayTasks.length, maxItems)} of ${todayTasks.length}`}>
@@ -200,11 +204,12 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, sc
       <div className="schedule-list"><div><time>09:30</time><span className="schedule-mark blue" /><p><b>Focused work</b><small>Personal time block · sample</small></p></div><div><time>13:00</time><span className="schedule-mark purple" /><p><b>Review notes</b><small>Study session · sample</small></p></div><div><time>16:30</time><span className="schedule-mark green" /><p><b>Take a walk</b><small>Wellbeing · sample</small></p></div></div>
       <span className="disclaimer">Sample schedule · calendar not connected</span>
     </WidgetHeader>;
-    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${data.habits.length} done`}>
-      {data.habits.length ? <ul className="habit-preview-list">{data.habits.slice(0, 4).map((habit) => {
-        const done = habitLogs.some((log) => log.habitId === habit.id && log.date === toDateKey());
-        return <li key={habit.id}><button className={`check-control ${done ? 'checked habit-check' : ''}`} aria-label={`${done ? 'Undo' : 'Complete'} ${habit.name} today`} onClick={() => void data.toggleHabit(habit.id).catch((e) => data.showError(e instanceof Error ? e.message : 'Habit check-in failed.'))}>{done && <Check size={12} />}</button><span>{habit.name}</span><small>{habit.frequency === 'daily' ? 'Daily' : `${habit.weeklyTarget}× / week`}</small></li>;
-      })}</ul> : <div className="widget-empty">Set up a habit to start a gentle routine.</div>}
+    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${todayHabits.length} done`}>
+      {todayHabits.length ? <ul className="habit-preview-list">{todayHabits.slice(0, 4).map((habit) => {
+        const done = habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey);
+        const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey);
+        return <li key={habit.id}><button className={`check-control ${done ? 'checked habit-check' : ''}`} aria-label={`${done ? 'Undo' : 'Complete'} ${habit.name} today`} onClick={() => void data.setHabitCheckIn(habit.id, !done).catch((e) => data.showError(e instanceof Error ? e.message : 'Habit check-in failed.'))}>{done && <Check size={12} />}</button><span>{habit.name}</span><small>{schedule ? habitScheduleSummary(schedule) : 'Schedule unavailable'}</small></li>;
+      })}</ul> : <div className="widget-empty">{data.habits.length ? 'No habits are scheduled today; rest days are part of the plan.' : 'Set up a habit to start a gentle routine.'}</div>}
     </WidgetHeader>;
     case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'}>
       <div className="focus-widget-time">{active ? `${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}` : '25:00'}</div>

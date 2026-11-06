@@ -10,6 +10,7 @@ Layers depend downward: routed UI -> stores/features -> repository interfaces ->
 - `features/customization`: widget operations and per-preset layout service.
 - `stores/`: Zustand store factories that receive a repository, so tests use throwaway databases.
 - `app/App.tsx`: loads local records/preferences and composes the platform data interface.
+- `app/App.tsx` exposes habit lifecycle, schedule changes, explicit check-in state, archived habits and schedule history to the UI; components do not access Dexie directly.
 - `app/layouts/AppShell.tsx`: application shell, responsive navigation, global actions and routes.
 - `modules/`: dashboard widgets and domain screens. `OtherPages.tsx` contains settings, module hub, and intentionally non-functional module previews.
 - `components/dialogs` and `features/`: accessible native dialogs, Quick Add and search UI.
@@ -17,6 +18,7 @@ Layers depend downward: routed UI -> stores/features -> repository interfaces ->
 
 Key decisions:
 - Habit progress and streaks are derived from one log per habit per day (id `habitId:date`).
+- Habit weekly progress uses the schedule effective on each local date. Daily and selected-weekday adherence counts only scheduled dates through today; weekly targets count this week's eligible check-ins against the effective target. Off-day logs do not count toward scheduled-day adherence, and future days are not treated as missed.
 - Habit schedule definitions are authoritative history periods with inclusive date-only boundaries. Schedule changes split the period containing the effective date while preserving later periods; overlapping periods are rejected. Selected weekdays use ISO numbering (Monday 1 through Sunday 7). The old `frequency` and `weeklyTarget` fields remain as a compatibility projection of the schedule effective today; metadata updates cannot write these fields.
 - Routine memberships reference habit IDs, so habits may be shared across flexible or ordered routines without duplicating check-ins. Archiving routines or habits preserves membership, schedule and log history.
 - Focus sessions store timestamps and pause state only. Remaining time is computed on demand, so reloads recover correctly. `confirmedFocus` is the user's own answer, separate from elapsed time.

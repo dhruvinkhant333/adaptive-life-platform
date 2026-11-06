@@ -1,10 +1,15 @@
-import type { FocusSession, Habit, HabitLog, Layout, Preferences, PresetKey, Project, Task, WidgetConfig } from '../data/schemas';
+import type {
+  FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
+  PresetKey, Project, Task, WidgetConfig,
+} from '../data/schemas';
 
 export interface AppData {
   tasks: Task[];
   projects: Project[];
   habits: Habit[];
+  archivedHabits: Habit[];
   habitLogs: HabitLog[];
+  habitSchedules: HabitSchedule[];
   preferences: Preferences;
   widgets: WidgetConfig[];
   customLayouts: Layout[];
@@ -16,7 +21,13 @@ export interface AppData {
   refreshProjects(): Promise<void>;
   refreshHabits(): Promise<void>;
   refreshAll(): Promise<void>;
+  createHabit(input: HabitInput): Promise<void>;
   addHabit(name: string, frequency: Habit['frequency'], weeklyTarget: number): Promise<void>;
+  updateHabit(id: string, patch: HabitUpdate): Promise<void>;
+  scheduleHabit(id: string, rule: HabitScheduleRule, effectiveFrom: string): Promise<void>;
+  archiveHabit(id: string): Promise<void>;
+  restoreHabit(id: string): Promise<void>;
+  setHabitCheckIn(id: string, checked: boolean): Promise<void>;
   toggleHabit(id: string): Promise<void>;
   updatePreferences(patch: Partial<Omit<Preferences, 'id'>>): Promise<void>;
   switchPreset(preset: PresetKey): Promise<void>;

@@ -4,6 +4,7 @@
 
 - Added validated effective-dated habit schedules for daily, selected ISO weekdays, and weekly targets, with a Dexie v6 migration that preserves legacy habits and dated check-ins.
 - Added habit lifecycle and historical check-in repository operations, plus optional flexible and ordered routines referencing shared habits.
+- Added habit management for scheduled check-ins, metadata and schedule editing, future schedule previews, archive/restore, and schedule-aware weekly progress.
 - Advanced local backup export to v6 with schedule and routine records while retaining v1-v5 import compatibility.
 
 ## 0.3.0

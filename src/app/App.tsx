@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { defaultWidgets } from '../data/presets';
 import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
-import { PreferencesSchema, type FocusSession, type Habit, type Layout, type Preferences, type Project, type WidgetConfig } from '../data/schemas';
+import {
+  DateKeySchema, PreferencesSchema, type FocusSession, type Habit, type HabitSchedule, type Layout, type Preferences,
+  type Project, type WidgetConfig,
+} from '../data/schemas';
 import { loadPresetLayout, resetPresetLayout, saveCustomLayout, savePresetLayout } from '../features/customization/layoutService';
 import { repos, useTaskStore } from './providers/services';
 import { AppShell } from './layouts/AppShell';
@@ -15,7 +18,9 @@ export function App() {
   const taskState = useTaskStore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
+  const [archivedHabits, setArchivedHabits] = useState<Habit[]>([]);
   const [habitLogs, setHabitLogs] = useState<AppData['habitLogs']>([]);
+  const [habitSchedules, setHabitSchedules] = useState<HabitSchedule[]>([]);
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferencesRef = useRef(preferences);
   const [widgets, setWidgetsState] = useState<WidgetConfig[]>(defaultWidgets('balanced'));
@@ -32,12 +37,17 @@ export function App() {
   }, []);
   const refreshProjects = useCallback(async () => { setProjects(await repos.projects.list()); }, []);
   const refreshHabits = useCallback(async () => {
-    const [nextHabits, logs] = await Promise.all([
+    const [nextHabits, nextArchivedHabits, logs] = await Promise.all([
       repos.habits.list(),
+      repos.habits.listArchived(),
       repos.habitLogs.listBetween(weekStartKey(), toDateKey()),
     ]);
+    const schedulesByHabit = await Promise.all([...nextHabits, ...nextArchivedHabits]
+      .map((habit) => repos.habitSchedules.listForHabit(habit.id)));
     setHabits(nextHabits);
+    setArchivedHabits(nextArchivedHabits);
     setHabitLogs(logs);
+    setHabitSchedules(schedulesByHabit.flat());
   }, []);
   const refreshFocus = useCallback(async () => {
     const [active, completed] = await Promise.all([repos.focus.getActive(), repos.focus.listCompleted()]);
@@ -139,6 +149,32 @@ export function App() {
     await repos.habits.create({ name, frequency, weeklyTarget });
     await refreshHabits();
   };
+  const createHabit: AppData['createHabit'] = async (input) => {
+    await repos.habits.create(input);
+    await refreshHabits();
+  };
+  const updateHabit: AppData['updateHabit'] = async (id, patch) => {
+    await repos.habits.update(id, patch);
+    await refreshHabits();
+  };
+  const scheduleHabit: AppData['scheduleHabit'] = async (id, rule, effectiveFrom) => {
+    const date = DateKeySchema.parse(effectiveFrom);
+    if (date === toDateKey()) await repos.habitSchedules.applyEffectiveChange(id, rule, date);
+    else await repos.habitSchedules.scheduleFutureChange(id, rule, date);
+    await refreshHabits();
+  };
+  const archiveHabit: AppData['archiveHabit'] = async (id) => {
+    await repos.habits.archive(id);
+    await refreshHabits();
+  };
+  const restoreHabit: AppData['restoreHabit'] = async (id) => {
+    await repos.habits.restore(id);
+    await refreshHabits();
+  };
+  const setHabitCheckIn: AppData['setHabitCheckIn'] = async (id, checked) => {
+    await repos.habitLogs.setForDate(id, toDateKey(), checked);
+    await refreshHabits();
+  };
   const toggleHabit: AppData['toggleHabit'] = async (id) => {
     await repos.habitLogs.toggle(id, toDateKey());
     await refreshHabits();
@@ -169,8 +205,9 @@ export function App() {
   };
   const showError = (message: string) => setError(message);
   const data: AppData = {
-    tasks: taskState.tasks, projects, habits, habitLogs, preferences, widgets, customLayouts, activeFocus, completedFocus,
-    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshAll, addHabit, toggleHabit, updatePreferences, switchPreset,
+    tasks: taskState.tasks, projects, habits, archivedHabits, habitLogs, habitSchedules, preferences, widgets, customLayouts, activeFocus, completedFocus,
+    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
+    archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
     resetFocus, refreshFocus, showError,
   };

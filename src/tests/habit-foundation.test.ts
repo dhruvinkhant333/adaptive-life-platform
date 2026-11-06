@@ -8,6 +8,7 @@ import {
   createHabitSchedule, effectiveHabitSchedule, habitScheduleAppliesOnDate, legacyHabitSchedule,
   validateHabitScheduleHistory,
 } from '../utils/habitSchedules';
+import { habitScheduleSummary, weeklyProgress } from '../utils/habits';
 
 let sequence = 0;
 const fresh = () => createRepositories(new AppDB(`habit-foundation-${++sequence}-${Math.random()}`));
@@ -52,6 +53,65 @@ describe('habit schedule schemas and selectors', () => {
     expect(habitScheduleAppliesOnDate(schedule, '2026-11-08')).toBe(true);
     expect(habitScheduleAppliesOnDate(schedule, '2026-11-03')).toBe(false);
     expect(habitScheduleAppliesOnDate({ ...schedule, effectiveTo: '2026-11-02' }, '2026-11-08')).toBe(false);
+  });
+});
+
+describe('schedule-aware weekly habit progress', () => {
+  it('counts daily and selected-weekday completion only on scheduled days across a midweek change', async () => {
+    const repos = fresh();
+    const habit = await repos.habits.create({ name: 'Weekday routine' });
+    const schedules = [
+      createHabitSchedule(habit.id, { type: 'daily' }, '2026-11-02', {
+        id: 'daily-period', effectiveTo: '2026-11-04',
+      }),
+      createHabitSchedule(habit.id, { type: 'selectedWeekdays', weekdays: [4, 6] }, '2026-11-05', {
+        id: 'selected-period',
+      }),
+    ];
+    const logs = ['2026-11-02', '2026-11-03', '2026-11-05', '2026-11-06']
+      .map((date, index) => ({ id: `${habit.id}:${date}`, habitId: habit.id, date, createdAt: index }));
+
+    expect(weeklyProgress(habit, logs, '2026-11-02', schedules, '2026-11-06'))
+      .toMatchObject({ done: 3, target: 4, scheduled: 4 });
+    expect(habitScheduleSummary(schedules[1])).toBe('Thursday, Saturday');
+  });
+
+  it('uses the weekly target and excludes future and off-period check-ins', async () => {
+    const repos = fresh();
+    const habit = await repos.habits.create({ name: 'Flexible practice' });
+    const schedules = [
+      createHabitSchedule(habit.id, { type: 'weeklyTarget', weeklyTarget: 3 }, '2026-11-02', {
+        id: 'target-period', effectiveTo: '2026-11-04',
+      }),
+      createHabitSchedule(habit.id, { type: 'selectedWeekdays', weekdays: [4] }, '2026-11-05', {
+        id: 'weekday-period',
+      }),
+    ];
+    const logs = ['2026-11-02', '2026-11-04', '2026-11-05', '2026-11-07']
+      .map((date, index) => ({ id: `${habit.id}:${date}`, habitId: habit.id, date, createdAt: index }));
+
+    expect(weeklyProgress(habit, logs, '2026-11-02', schedules, '2026-11-06'))
+      .toMatchObject({ done: 1, target: 1, scheduled: 1 });
+    expect(weeklyProgress(habit, logs.slice(0, 2), '2026-11-02', schedules, '2026-11-04'))
+      .toMatchObject({ done: 2, target: 3, scheduled: 3 });
+  });
+
+  it('carries forward only valid scheduled check-ins when a weekly target starts midweek', async () => {
+    const repos = fresh();
+    const habit = await repos.habits.create({ name: 'Changing schedule' });
+    const schedules = [
+      createHabitSchedule(habit.id, { type: 'selectedWeekdays', weekdays: [1, 3, 5] }, '2026-11-02', {
+        id: 'weekday-period', effectiveTo: '2026-11-04',
+      }),
+      createHabitSchedule(habit.id, { type: 'weeklyTarget', weeklyTarget: 3 }, '2026-11-05', {
+        id: 'weekly-period',
+      }),
+    ];
+    const logs = ['2026-11-02', '2026-11-03', '2026-11-05', '2026-11-06', '2026-11-07']
+      .map((date, index) => ({ id: `${habit.id}:${date}`, habitId: habit.id, date, createdAt: index }));
+
+    expect(weeklyProgress(habit, logs, '2026-11-02', schedules, '2026-11-06'))
+      .toMatchObject({ done: 3, target: 3, scheduled: 3 });
   });
 });
 
