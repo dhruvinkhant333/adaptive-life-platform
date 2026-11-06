@@ -74,21 +74,101 @@ export const ProjectUpdateSchema = z.object({
   color: ProjectSchema.shape.color.optional(),
 }).refine((patch) => Object.keys(patch).length > 0, 'At least one project field is required');
 
-export const HabitSchema = z.object({
+export const HabitScheduleRuleSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('daily') }),
+  z.object({
+    type: z.literal('selectedWeekdays'),
+    weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7)
+      .refine((weekdays) => new Set(weekdays).size === weekdays.length, 'Weekdays must be unique'),
+  }),
+  z.object({ type: z.literal('weeklyTarget'), weeklyTarget: z.number().int().min(1).max(7) }),
+]);
+export const HabitScheduleSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.string().trim().min(1),
+    habitId: z.string().trim().min(1),
+    type: z.literal('daily'),
+    effectiveFrom: DateKeySchema,
+    effectiveTo: DateKeySchema.nullable(),
+    createdAt: z.number().nonnegative(),
+  }),
+  z.object({
+    id: z.string().trim().min(1),
+    habitId: z.string().trim().min(1),
+    type: z.literal('selectedWeekdays'),
+    weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7)
+      .refine((weekdays) => new Set(weekdays).size === weekdays.length, 'Weekdays must be unique'),
+    effectiveFrom: DateKeySchema,
+    effectiveTo: DateKeySchema.nullable(),
+    createdAt: z.number().nonnegative(),
+  }),
+  z.object({
+    id: z.string().trim().min(1),
+    habitId: z.string().trim().min(1),
+    type: z.literal('weeklyTarget'),
+    weeklyTarget: z.number().int().min(1).max(7),
+    effectiveFrom: DateKeySchema,
+    effectiveTo: DateKeySchema.nullable(),
+    createdAt: z.number().nonnegative(),
+  }),
+]).refine(
+  (schedule) => schedule.effectiveTo === null || schedule.effectiveTo >= schedule.effectiveFrom,
+  { message: 'Schedule end date must be on or after its effective date', path: ['effectiveTo'] },
+);
+const HabitNameSchema = z.string().trim().min(1).max(100);
+const HabitDescriptionSchema = z.string().trim().max(2000);
+const HabitRecordSchema = z.object({
   id: z.string(),
-  name: z.string().trim().min(1).max(100),
+  name: HabitNameSchema,
+  description: HabitDescriptionSchema.default(''),
   frequency: z.enum(['daily', 'weekly']),
   weeklyTarget: z.number().int().min(1).max(7),
   archived: z.boolean(),
   createdAt: z.number(),
+  updatedAt: z.number().nonnegative().optional(),
 });
+export const HabitSchema = HabitRecordSchema.transform((habit) => ({ ...habit, updatedAt: habit.updatedAt ?? habit.createdAt }));
 export const HabitInputSchema = z.object({
-  name: HabitSchema.shape.name,
+  name: HabitNameSchema,
+  description: HabitDescriptionSchema.default(''),
   frequency: z.enum(['daily', 'weekly']).default('daily'),
   weeklyTarget: z.number().int().min(1).max(7).default(7),
+  schedule: HabitScheduleRuleSchema.optional(),
 });
+export const HabitUpdateSchema = z.object({
+  name: HabitNameSchema.optional(),
+  description: HabitDescriptionSchema.optional(),
+}).strict().refine((patch) => Object.keys(patch).length > 0, 'At least one habit field is required');
 /** One record per habit per calendar day. Progress is always derived from these. */
 export const HabitLogSchema = z.object({ id: z.string(), habitId: z.string(), date: DateKeySchema, createdAt: z.number() });
+
+export const RoutineSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(2000).default(''),
+  orderingMode: z.enum(['flexible', 'ordered']),
+  archived: z.boolean(),
+  createdAt: z.number().nonnegative(),
+  updatedAt: z.number().nonnegative(),
+});
+export const RoutineInputSchema = z.object({
+  name: RoutineSchema.shape.name,
+  description: RoutineSchema.shape.description.default(''),
+  orderingMode: RoutineSchema.shape.orderingMode.default('flexible'),
+});
+export const RoutineUpdateSchema = z.object({
+  name: RoutineSchema.shape.name.optional(),
+  description: z.string().trim().max(2000).optional(),
+  orderingMode: RoutineSchema.shape.orderingMode.optional(),
+}).refine((patch) => Object.keys(patch).length > 0, 'At least one routine field is required');
+export const RoutineItemSchema = z.object({
+  id: z.string().trim().min(1),
+  routineId: z.string().trim().min(1),
+  habitId: z.string().trim().min(1),
+  position: z.number().int().nonnegative(),
+  createdAt: z.number().nonnegative(),
+  updatedAt: z.number().nonnegative(),
+});
 
 /** Elapsed time comes from timestamps. confirmedFocus is the user's own answer and stays null until given. */
 export const FocusSessionSchema = z.object({
@@ -146,6 +226,13 @@ export type ProjectUpdate = z.input<typeof ProjectUpdateSchema>;
 export type Habit = z.infer<typeof HabitSchema>;
 export type HabitInput = z.input<typeof HabitInputSchema>;
 export type HabitLog = z.infer<typeof HabitLogSchema>;
+export type HabitSchedule = z.infer<typeof HabitScheduleSchema>;
+export type HabitScheduleRule = z.infer<typeof HabitScheduleRuleSchema>;
+export type HabitUpdate = z.input<typeof HabitUpdateSchema>;
+export type Routine = z.infer<typeof RoutineSchema>;
+export type RoutineInput = z.input<typeof RoutineInputSchema>;
+export type RoutineUpdate = z.input<typeof RoutineUpdateSchema>;
+export type RoutineItem = z.infer<typeof RoutineItemSchema>;
 export type FocusSession = z.infer<typeof FocusSessionSchema>;
 export type Preferences = z.infer<typeof PreferencesSchema>;
 export type PresetKey = z.infer<typeof PresetKeySchema>;

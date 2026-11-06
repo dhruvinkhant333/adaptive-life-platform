@@ -189,7 +189,7 @@ describe('backup compatibility for planning state', () => {
     const habit = await source.habits.create({ name: 'Read' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     const exported = await source.backup.exportData();
-    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 5, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
+    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 6, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
 
     const { tasks: oldTasks, ...data } = exported.data;
     const v2 = {
@@ -230,19 +230,38 @@ describe('backup compatibility for planning state', () => {
 
   it('imports v4 global preferences as fallback and round-trips v5 context preferences', async () => {
     const source = fresh();
+    const habit = await source.habits.create({ name: 'Legacy backup habit', frequency: 'weekly', weeklyTarget: 3 });
+    const habitLog = await source.habitLogs.setForDate(habit.id, '2026-11-06', true);
     const sourcePreferences = await source.preferences.save({
       showCompletedTasks: true,
       showCompletedByContext: { allTasks: false, 'project:alpha': true, today: true },
     });
     const current = await source.backup.exportData();
-    expect(current.version).toBe(5);
+    expect(current.version).toBe(6);
     const { showCompletedByContext: _contextPreferences, ...v4Preferences } = current.data.preferences[0];
     const v4 = { ...current, version: 4 as const, data: { ...current.data, preferences: [v4Preferences] } };
     const legacyTarget = fresh();
-    await legacyTarget.backup.importData(v4);
+    const v4Report = await legacyTarget.backup.importData(v4);
     const importedV4 = await legacyTarget.preferences.get();
     expect(importedV4.showCompletedByContext).toEqual({});
     expect(showCompletedForContext(importedV4, 'allTasks')).toBe(true);
+    expect(v4Report.added.habitSchedules).toBe(1);
+    expect(await legacyTarget.habitSchedules.listForHabit(habit.id)).toMatchObject([
+      { type: 'weeklyTarget', weeklyTarget: 3, effectiveFrom: '2026-11-06' },
+    ]);
+    expect(habitLog).toBe(true);
+    expect(await legacyTarget.habitLogs.listForHabit(habit.id)).toHaveLength(1);
+
+    const { habitSchedules: _schedules, routines: _routines, routineItems: _items, ...v5Data } = current.data;
+    const v5 = { ...current, version: 5 as const, data: v5Data };
+    const legacyV5Target = fresh();
+    const v5Report = await legacyV5Target.backup.importData(v5);
+    expect(v5Report.added.habitSchedules).toBe(1);
+    expect(await legacyV5Target.habitSchedules.listForHabit(habit.id)).toMatchObject([
+      { type: 'weeklyTarget', weeklyTarget: 3, effectiveFrom: '2026-11-06' },
+    ]);
+    expect(await legacyV5Target.habitLogs.listForHabit(habit.id)).toEqual(await source.habitLogs.listForHabit(habit.id));
+    expect(await legacyV5Target.routines.list()).toEqual([]);
 
     const target = fresh();
     await target.backup.importData(current);

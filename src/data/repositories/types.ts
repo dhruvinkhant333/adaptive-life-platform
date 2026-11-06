@@ -1,4 +1,7 @@
-import type { FocusSession, Habit, HabitInput, HabitLog, Layout, Preferences, Project, ProjectInput, ProjectUpdate, Task, TaskInput } from '../schemas';
+import type {
+  FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
+  Project, ProjectInput, ProjectUpdate, Routine, RoutineInput, RoutineItem, RoutineUpdate, Task, TaskInput,
+} from '../schemas';
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
 /** Domain logic depends only on these interfaces, so a SQLite implementation can replace Dexie later. */
@@ -20,15 +23,43 @@ export interface ProjectRepository {
   restore(id: string): Promise<Project>;
 }
 export interface HabitRepository {
+  get(id: string): Promise<Habit | undefined>;
   list(): Promise<Habit[]>;
+  listArchived(): Promise<Habit[]>;
   create(input: HabitInput): Promise<Habit>;
-  archive(id: string): Promise<void>;
+  /** Metadata only; schedule and legacy schedule projections change through HabitScheduleRepository. */
+  update(id: string, patch: HabitUpdate): Promise<Habit>;
+  archive(id: string): Promise<Habit>;
+  restore(id: string): Promise<Habit>;
+}
+export interface HabitScheduleRepository {
+  /** Schedule history is authoritative; Habit.frequency and weeklyTarget project today's effective schedule. */
+  listForHabit(habitId: string): Promise<HabitSchedule[]>;
+  getEffective(habitId: string, date: string): Promise<HabitSchedule | undefined>;
+  createInitial(habitId: string, rule: HabitScheduleRule, effectiveFrom: string): Promise<HabitSchedule>;
+  scheduleFutureChange(habitId: string, rule: HabitScheduleRule, effectiveFrom: string): Promise<HabitSchedule>;
+  applyEffectiveChange(habitId: string, rule: HabitScheduleRule, effectiveFrom?: string): Promise<HabitSchedule>;
+}
+export interface RoutineRepository {
+  create(input: RoutineInput): Promise<Routine>;
+  get(id: string): Promise<Routine | undefined>;
+  list(): Promise<Routine[]>;
+  listArchived(): Promise<Routine[]>;
+  update(id: string, patch: RoutineUpdate): Promise<Routine>;
+  archive(id: string): Promise<Routine>;
+  restore(id: string): Promise<Routine>;
+  listItems(routineId: string): Promise<RoutineItem[]>;
+  addHabit(routineId: string, habitId: string): Promise<RoutineItem>;
+  removeHabit(routineId: string, habitId: string): Promise<void>;
+  reorderHabits(routineId: string, habitIds: string[]): Promise<RoutineItem[]>;
 }
 export interface HabitLogRepository {
   listBetween(fromDate: string, toDate: string): Promise<HabitLog[]>;
   listForHabit(habitId: string): Promise<HabitLog[]>;
   /** Adds the day's log or removes it. Returns true when the habit is now complete for that date. */
   toggle(habitId: string, date: string): Promise<boolean>;
+  /** Sets a dated check-in directly; false removes that date's log. */
+  setForDate(habitId: string, date: string, checked: boolean): Promise<boolean>;
 }
 export interface FocusSessionRepository {
   save(session: FocusSession): Promise<void>;
@@ -54,6 +85,8 @@ export interface Repositories {
   tasks: TaskRepository;
   projects: ProjectRepository;
   habits: HabitRepository;
+  habitSchedules: HabitScheduleRepository;
+  routines: RoutineRepository;
   habitLogs: HabitLogRepository;
   focus: FocusSessionRepository;
   preferences: PreferenceRepository;

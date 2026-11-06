@@ -1,10 +1,10 @@
-# Architecture (v0.3 development)
+# Architecture (v0.4 development)
 Layers depend downward: routed UI -> stores/features -> repository interfaces -> Dexie/IndexedDB.
 
 - `data/schemas`: Zod schemas are the source of truth; TypeScript types are inferred from them.
 - `data/repositories/types.ts`: interfaces. `dexie.ts` implements them. A SQLite version can replace it later.
-- `data/db.ts`: versioned Dexie schema. Version 3 adds projects and project/date indexes; version 4 adds planning-state indexes and backfills existing tasks to `planned`; version 5 backfills the shared `showCompletedTasks` preference to `false`.
-- `data/schemas/backup.ts`: versioned JSON backup envelopes. Version 5 exports context-specific completed-task preferences; versions 1-4 remain importable, with legacy preferences retained as a fallback.
+- `data/db.ts`: versioned Dexie schema. Version 6 adds habit schedules, routines and routine memberships, and backfills habit metadata and a legacy-derived initial schedule without rewriting logs.
+- `data/schemas/backup.ts`: versioned JSON backup envelopes. Version 6 exports habit schedule history and routines; versions 1-5 remain importable, with legacy habit schedules generated from the earliest log or local creation date.
 - `features/local-storage/BackupPanel.tsx`: explicit export confirmation and validated import preview/confirmation; all data stays in the browser unless the user moves the file.
 - `utils/`: pure functions (timer, habits, dates, contrast, search) with no storage or React.
 - `features/customization`: widget operations and per-preset layout service.
@@ -17,6 +17,8 @@ Layers depend downward: routed UI -> stores/features -> repository interfaces ->
 
 Key decisions:
 - Habit progress and streaks are derived from one log per habit per day (id `habitId:date`).
+- Habit schedule definitions are authoritative history periods with inclusive date-only boundaries. Schedule changes split the period containing the effective date while preserving later periods; overlapping periods are rejected. Selected weekdays use ISO numbering (Monday 1 through Sunday 7). The old `frequency` and `weeklyTarget` fields remain as a compatibility projection of the schedule effective today; metadata updates cannot write these fields.
+- Routine memberships reference habit IDs, so habits may be shared across flexible or ordered routines without duplicating check-ins. Archiving routines or habits preserves membership, schedule and log history.
 - Focus sessions store timestamps and pause state only. Remaining time is computed on demand, so reloads recover correctly. `confirmedFocus` is the user's own answer, separate from elapsed time.
 - Each preset has its own saved layout (`preset:<key>`). Switching presets never touches task or habit data.
 - Personal layouts use `presetKey: null`; loading one copies its widget configuration into the current preset’s working layout. Restoring defaults removes only that preset’s saved override.
@@ -36,8 +38,8 @@ Key decisions:
 
 ## Database evolution
 
-The current Dexie schema is version 5. Version 1 is retained to support existing installations; version 2 adds an index for focus-session task links and backfills nullable task/subject references; version 3 adds the projects table and task-project/date indexes; version 4 adds task planning-state indexes and backfills `planningStatus: 'planned'`; version 5 backfills `showCompletedTasks: false` for existing preference records. No IDs or existing user records are removed. Do not edit released versions. Add the next `this.version(n + 1).stores(...)` definition and an `.upgrade()` transformation when data migration is needed. Zod schemas validate records at repository boundaries.
+The current Dexie schema is version 6. Versions 1-5 are retained unchanged. Version 6 adds habit schedule, routine and routine-item stores, indexes, and new habit metadata. It creates a schedule per existing habit using its prior frequency fields, chooses the earliest dated log as the effective start when available, otherwise converts the local creation timestamp with the shared date-key helper, and preserves all existing log IDs and dates. No task, habit or log IDs are replaced. Do not edit released versions. Add a later `this.version(n + 1).stores(...)` definition and an `.upgrade()` transformation when data migration is needed. Zod schemas validate records at repository boundaries.
 
 ## Backup and restore
 
-The JSON envelope is identified by `adaptive-life-platform-backup`. Version 5 includes explicit task planning state and context-specific completed-task preferences; versions 1-4 remain importable. Older backups without context overrides use the legacy boolean when available and otherwise default to `false`. Zod validates records before import. Import is one IndexedDB transaction, adds only new IDs in dependency order, reports tasks with missing project references, skips broken references, and reports conflicts when an imported active focus session would collide with an already active session. Preferences with an existing ID are intentionally not overwritten. This is a local file workflow, not cloud backup or synchronization.
+The JSON envelope is identified by `adaptive-life-platform-backup`. Version 6 includes tasks, projects, habits, dated logs, schedule history, routines, routine memberships, focus sessions, preferences and layouts. Versions 1-5 remain importable; older habit records receive initial schedules derived from their logs or creation dates, with empty routine collections. Schedule and routine-item references are validated before import. The complete import runs in one IndexedDB transaction, adds only new IDs in dependency order, reports skipped broken references and schedule conflicts, and reports conflicts when an imported active focus session would collide with an already active session. Preferences with an existing ID are intentionally not overwritten. This is a local file workflow, not cloud backup or synchronization.

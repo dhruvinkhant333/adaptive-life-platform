@@ -1,13 +1,17 @@
 import { AppDB } from '../db';
 import {
-  FocusSessionSchema, HabitInputSchema, HabitLogSchema, HabitSchema, LayoutSchema, PreferencesSchema,
-  ProjectInputSchema, ProjectSchema, ProjectUpdateSchema, TaskInputSchema, TaskSchema, type Preferences, type Project, type Task,
+  DateKeySchema, FocusSessionSchema, HabitInputSchema, HabitLogSchema, HabitScheduleSchema,
+  HabitSchema, HabitUpdateSchema, LayoutSchema, PreferencesSchema, ProjectInputSchema, ProjectSchema,
+  ProjectUpdateSchema, RoutineInputSchema, RoutineItemSchema, RoutineSchema, RoutineUpdateSchema, TaskInputSchema,
+  TaskSchema, type HabitSchedule, type HabitScheduleRule, type Preferences, type Project, type Task,
 } from '../schemas';
 import {
   BACKUP_FORMAT, BACKUP_VERSION, BackupFileSchema, BackupDataSchema, BackupImportFileSchema,
   type BackupCounts, type BackupData, type ImportReport,
 } from '../schemas/backup';
 import { newId } from '../../utils/id';
+import { addDays, toDateKey } from '../../utils/dates';
+import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, legacyHabitSchedule, validateHabitScheduleHistory } from '../../utils/habitSchedules';
 import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -26,6 +30,74 @@ export function createRepositories(db: AppDB): Repositories {
     if (!row) throw new Error(`Project not found: ${id}`);
     return ProjectSchema.parse(row);
   };
+  const getHabit = async (id: string) => {
+    const row = await db.habits.get(id);
+    if (!row) throw new Error(`Habit not found: ${id}`);
+    return HabitSchema.parse(row);
+  };
+  const getRoutine = async (id: string) => {
+    const row = await db.routines.get(id);
+    if (!row) throw new Error(`Routine not found: ${id}`);
+    return RoutineSchema.parse(row);
+  };
+  const getHabitSchedules = async (habitId: string) =>
+    validateHabitScheduleHistory((await db.habitSchedules.where('habitId').equals(habitId).toArray()).map((row) => HabitScheduleSchema.parse(row)));
+  const changeHabitSchedule = async (
+    habitId: string,
+    rule: HabitScheduleRule,
+    effectiveFrom: string,
+    futureOnly: boolean,
+  ) => db.transaction('rw', [db.habits, db.habitSchedules], async () => {
+    const date = DateKeySchema.parse(effectiveFrom);
+    const today = toDateKey();
+    if (date < today || futureOnly && date <= today) {
+      throw new Error(futureOnly ? 'A future schedule change must start after today.' : 'Schedule changes cannot be backdated.');
+    }
+    const habit = await getHabit(habitId);
+    if (habit.archived) throw new Error('Archived habits cannot have schedule changes.');
+    const history = await getHabitSchedules(habitId);
+    const affectedIndex = history.findIndex((schedule) =>
+      schedule.effectiveFrom <= date && (schedule.effectiveTo === null || date <= schedule.effectiveTo),
+    );
+    const affected = history[affectedIndex];
+    if (!affected) throw new Error(`No schedule period covers ${date}.`);
+    const createdAt = Date.now();
+    let nextSchedule: HabitSchedule;
+    let nextHistory: HabitSchedule[];
+    if (affected.effectiveFrom === date) {
+      nextSchedule = createHabitSchedule(habitId, rule, date, {
+        id: affected.id, effectiveTo: affected.effectiveTo, createdAt: affected.createdAt,
+      });
+      nextHistory = history.map((schedule, index) => index === affectedIndex ? nextSchedule : schedule);
+      validateHabitScheduleHistory(nextHistory);
+      await db.habitSchedules.put(nextSchedule);
+    } else {
+      const previousEnd = addDays(date, -1);
+      if (previousEnd < affected.effectiveFrom) {
+        throw new Error('Schedule change would create an empty schedule period.');
+      }
+      nextSchedule = createHabitSchedule(habitId, rule, date, {
+        id: newId(), effectiveTo: affected.effectiveTo, createdAt,
+      });
+      const shortened = { ...affected, effectiveTo: previousEnd };
+      nextHistory = history.flatMap((schedule, index) => index === affectedIndex
+        ? [shortened, nextSchedule]
+        : [schedule]);
+      validateHabitScheduleHistory(nextHistory);
+      await db.habitSchedules.put(shortened);
+      await db.habitSchedules.add(nextSchedule);
+    }
+    const effectiveToday = effectiveHabitSchedule(nextHistory, today);
+    if (!effectiveToday) throw new Error(`Habit has no schedule effective today (${today}).`);
+    const effectiveRule: HabitScheduleRule = effectiveToday.type === 'daily'
+      ? { type: 'daily' }
+      : effectiveToday.type === 'weeklyTarget'
+        ? { type: 'weeklyTarget', weeklyTarget: effectiveToday.weeklyTarget }
+        : { type: 'selectedWeekdays', weekdays: effectiveToday.weekdays };
+    const updatedHabit = HabitSchema.parse({ ...habit, ...legacyFieldsForSchedule(effectiveRule), updatedAt: createdAt });
+    await db.habits.put(updatedHabit);
+    return nextSchedule;
+  });
   const validateTaskProject = async (projectId: string | null, previousProjectId: string | null = null) => {
     if (projectId === null) return;
     const project = await getProject(projectId);
@@ -47,24 +119,31 @@ export function createRepositories(db: AppDB): Repositories {
     preferences: [await readPrefs()],
     layouts: await db.layouts.toArray(),
     projects: await db.projects.toArray(),
+    habitSchedules: await db.habitSchedules.toArray(),
+    routines: await db.routines.toArray(),
+    routineItems: await db.routineItems.toArray(),
   });
   const createImportPlan = async (data: BackupData): Promise<{ report: ImportReport; rows: BackupData }> => {
-    const [existingTasks, existingProjects, existingHabits, existingLogs, existingFocus, existingPreferences, existingLayouts] = await Promise.all([
-      db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.focusSessions.toArray(),
-      db.preferences.toArray(), db.layouts.toArray(),
+    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts] = await Promise.all([
+      db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.habitSchedules.toArray(),
+      db.routines.toArray(), db.routineItems.toArray(), db.focusSessions.toArray(), db.preferences.toArray(), db.layouts.toArray(),
     ]);
     const idSet = (records: readonly { id: string }[]) => new Set(records.map((record) => record.id));
     const existing = {
       tasks: idSet(existingTasks), projects: idSet(existingProjects), habits: idSet(existingHabits), habitLogs: idSet(existingLogs),
+      habitSchedules: idSet(existingSchedules), routines: idSet(existingRoutines), routineItems: idSet(existingRoutineItems),
       focusSessions: idSet(existingFocus), preferences: idSet(existingPreferences), layouts: idSet(existingLayouts),
     };
     const seen: Record<keyof BackupData, Set<string>> = {
       tasks: new Set(), projects: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
-      preferences: new Set(), layouts: new Set(),
+      habitSchedules: new Set(), routines: new Set(), routineItems: new Set(), preferences: new Set(), layouts: new Set(),
     };
     const added = zeroCounts(), skippedDuplicates = zeroCounts(), skippedReferences = zeroCounts();
     const skippedConflicts = zeroCounts();
-    const rows: BackupData = { tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [] };
+    const rows: BackupData = {
+      tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [],
+      habitSchedules: [], routines: [], routineItems: [],
+    };
     const importRows = <K extends keyof BackupData>(key: K, referencesExist: (row: BackupData[K][number]) => boolean = () => true) => {
       for (const row of data[key]) {
         const id = row.id;
@@ -87,6 +166,50 @@ export function createRepositories(db: AppDB): Repositories {
     importRows('habits');
     const validHabitIds = new Set([...existing.habits, ...rows.habits.map((habit) => habit.id)]);
     importRows('habitLogs', (row) => validHabitIds.has(row.habitId));
+    const importedSchedulesByHabit = new Map<string, typeof data.habitSchedules>();
+    for (const schedule of data.habitSchedules) {
+      const schedules = importedSchedulesByHabit.get(schedule.habitId) ?? [];
+      schedules.push(schedule);
+      importedSchedulesByHabit.set(schedule.habitId, schedules);
+    }
+    for (const schedules of importedSchedulesByHabit.values()) validateHabitScheduleHistory(schedules);
+    const schedulesByHabit = new Map<string, HabitSchedule[]>();
+    for (const schedule of existingSchedules) {
+      const list = schedulesByHabit.get(schedule.habitId) ?? [];
+      list.push(HabitScheduleSchema.parse(schedule));
+      schedulesByHabit.set(schedule.habitId, list);
+    }
+    for (const schedule of [...data.habitSchedules].sort((a, b) =>
+      a.habitId.localeCompare(b.habitId) || a.effectiveFrom.localeCompare(b.effectiveFrom),
+    )) {
+      if (existing.habitSchedules.has(schedule.id) || seen.habitSchedules.has(schedule.id)) {
+        skippedDuplicates.habitSchedules++;
+        continue;
+      }
+      seen.habitSchedules.add(schedule.id);
+      if (!validHabitIds.has(schedule.habitId)) {
+        skippedReferences.habitSchedules++;
+        continue;
+      }
+      const history = schedulesByHabit.get(schedule.habitId) ?? [];
+      const overlaps = history.some((period) =>
+        (period.effectiveTo === null || period.effectiveTo >= schedule.effectiveFrom)
+        && (schedule.effectiveTo === null || schedule.effectiveTo >= period.effectiveFrom),
+      );
+      if (overlaps) {
+        skippedConflicts.habitSchedules++;
+        continue;
+      }
+      validateHabitScheduleHistory([...history, schedule]);
+      rows.habitSchedules.push(schedule);
+      added.habitSchedules++;
+      schedulesByHabit.set(schedule.habitId, [...history, schedule]);
+    }
+    for (const habit of rows.habits) {
+      if (!habit.archived && !(schedulesByHabit.get(habit.id) ?? []).some((schedule) => schedule.effectiveTo === null)) {
+        throw new Error(`Active habit backup is missing its current schedule: ${habit.id}`);
+      }
+    }
     const validTaskIds = new Set([...existing.tasks, ...rows.tasks.map((task) => task.id)]);
     let activeFocusAlreadyExists = existingFocus.some((session) => session.status === 'running' || session.status === 'paused');
     importRows('focusSessions', (row) => {
@@ -100,6 +223,29 @@ export function createRepositories(db: AppDB): Repositories {
       }
       return true;
     });
+    importRows('routines');
+    const validRoutineIds = new Set([...existing.routines, ...rows.routines.map((routine) => routine.id)]);
+    const existingMemberships = new Set(existingRoutineItems.map((item) => `${item.routineId}\u0000${item.habitId}`));
+    const addedMemberships = new Set<string>();
+    for (const item of data.routineItems) {
+      if (existing.routineItems.has(item.id) || seen.routineItems.has(item.id)) {
+        skippedDuplicates.routineItems++;
+        continue;
+      }
+      seen.routineItems.add(item.id);
+      if (!validRoutineIds.has(item.routineId) || !validHabitIds.has(item.habitId)) {
+        skippedReferences.routineItems++;
+        continue;
+      }
+      const membership = `${item.routineId}\u0000${item.habitId}`;
+      if (existingMemberships.has(membership) || addedMemberships.has(membership)) {
+        skippedConflicts.routineItems++;
+        continue;
+      }
+      addedMemberships.add(membership);
+      rows.routineItems.push(item);
+      added.routineItems++;
+    }
     importRows('preferences');
     importRows('layouts');
     return { report: { added, skippedDuplicates, skippedReferences, skippedConflicts }, rows };
@@ -184,24 +330,186 @@ export function createRepositories(db: AppDB): Repositories {
       }),
     },
     habits: {
-      list: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => !h.archived),
+      get: async (id) => {
+        const row = await db.habits.get(id);
+        return row ? HabitSchema.parse(row) : undefined;
+      },
+      list: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => !h.archived)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      listArchived: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => h.archived)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
       create: async (input) => {
-        const habit = HabitSchema.parse({ ...HabitInputSchema.parse(input), id: newId(), archived: false, createdAt: Date.now() });
-        await db.habits.put(habit);
+        const parsed = HabitInputSchema.parse(input);
+        const id = newId();
+        const now = Date.now();
+        const rule = parsed.schedule ?? (parsed.frequency === 'daily'
+          ? { type: 'daily' as const }
+          : { type: 'weeklyTarget' as const, weeklyTarget: parsed.weeklyTarget });
+        const habit = HabitSchema.parse({
+          ...parsed, ...legacyFieldsForSchedule(rule), id, archived: false, createdAt: now, updatedAt: now,
+        });
+        const schedule = createHabitSchedule(id, rule, toDateKey(now), { id: newId(), createdAt: now });
+        await db.transaction('rw', [db.habits, db.habitSchedules], async () => {
+          await db.habits.add(habit);
+          await db.habitSchedules.add(schedule);
+        });
         return habit;
       },
-      archive: async (id) => { await db.habits.update(id, { archived: true }); },
+      update: async (id, patch) => db.transaction('rw', db.habits, async () => {
+        const changes = HabitUpdateSchema.parse(patch);
+        const current = await getHabit(id);
+        const updated = HabitSchema.parse({ ...current, ...changes, updatedAt: Date.now() });
+        await db.habits.put(updated);
+        return updated;
+      }),
+      archive: async (id) => db.transaction('rw', db.habits, async () => {
+        const current = await getHabit(id);
+        if (current.archived) return current;
+        const archived = HabitSchema.parse({ ...current, archived: true, updatedAt: Date.now() });
+        await db.habits.put(archived);
+        return archived;
+      }),
+      restore: async (id) => db.transaction('rw', db.habits, async () => {
+        const current = await getHabit(id);
+        if (!current.archived) return current;
+        const restored = HabitSchema.parse({ ...current, archived: false, updatedAt: Date.now() });
+        await db.habits.put(restored);
+        return restored;
+      }),
+    },
+    habitSchedules: {
+      listForHabit: getHabitSchedules,
+      getEffective: async (habitId, date) => effectiveHabitSchedule(await getHabitSchedules(habitId), date),
+      createInitial: async (habitId, rule, effectiveFrom) => db.transaction('rw', [db.habits, db.habitSchedules], async () => {
+        const habit = await getHabit(habitId);
+        if (habit.archived) throw new Error('Archived habits cannot receive an initial schedule.');
+        if (await db.habitSchedules.where('habitId').equals(habitId).count()) {
+          throw new Error(`Habit already has schedule history: ${habitId}`);
+        }
+        const schedule = createHabitSchedule(habitId, rule, effectiveFrom, { id: newId() });
+        await db.habitSchedules.add(schedule);
+        await db.habits.put(HabitSchema.parse({ ...habit, ...legacyFieldsForSchedule(rule), updatedAt: Date.now() }));
+        return schedule;
+      }),
+      scheduleFutureChange: async (habitId, rule, effectiveFrom) => changeHabitSchedule(habitId, rule, effectiveFrom, true),
+      applyEffectiveChange: async (habitId, rule, effectiveFrom = toDateKey()) => changeHabitSchedule(habitId, rule, effectiveFrom, false),
+    },
+    routines: {
+      create: async (input) => {
+        const parsed = RoutineInputSchema.parse(input);
+        const now = Date.now();
+        const routine = RoutineSchema.parse({
+          ...parsed, id: newId(), archived: false, createdAt: now, updatedAt: now,
+        });
+        await db.routines.add(routine);
+        return routine;
+      },
+      get: async (id) => {
+        const row = await db.routines.get(id);
+        return row ? RoutineSchema.parse(row) : undefined;
+      },
+      list: async () => (await db.routines.toArray()).map((row) => RoutineSchema.parse(row)).filter((routine) => !routine.archived)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      listArchived: async () => (await db.routines.toArray()).map((row) => RoutineSchema.parse(row)).filter((routine) => routine.archived)
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      update: async (id, patch) => db.transaction('rw', db.routines, async () => {
+        const changes = RoutineUpdateSchema.parse(patch);
+        const current = await getRoutine(id);
+        const updated = RoutineSchema.parse({ ...current, ...changes, updatedAt: Date.now() });
+        await db.routines.put(updated);
+        return updated;
+      }),
+      archive: async (id) => db.transaction('rw', db.routines, async () => {
+        const current = await getRoutine(id);
+        if (current.archived) return current;
+        const archived = RoutineSchema.parse({ ...current, archived: true, updatedAt: Date.now() });
+        await db.routines.put(archived);
+        return archived;
+      }),
+      restore: async (id) => db.transaction('rw', db.routines, async () => {
+        const current = await getRoutine(id);
+        if (!current.archived) return current;
+        const restored = RoutineSchema.parse({ ...current, archived: false, updatedAt: Date.now() });
+        await db.routines.put(restored);
+        return restored;
+      }),
+      listItems: async (routineId) => (await db.routineItems.where('routineId').equals(routineId).toArray())
+        .map((row) => RoutineItemSchema.parse(row))
+        .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      addHabit: async (routineId, habitId) => db.transaction('rw', [db.routines, db.habits, db.routineItems], async () => {
+        const routine = await getRoutine(routineId);
+        if (routine.archived) throw new Error('Archived routines cannot receive habits.');
+        await getHabit(habitId);
+        const index = db.routineItems.where('[routineId+habitId]');
+        if (await index.equals([routineId, habitId]).count()) {
+          throw new Error('Habit is already a member of this routine.');
+        }
+        const items = await db.routineItems.where('routineId').equals(routineId).toArray();
+        const now = Date.now();
+        const item = RoutineItemSchema.parse({
+          id: newId(), routineId, habitId, position: items.reduce((max, existing) => Math.max(max, existing.position), -1) + 1,
+          createdAt: now, updatedAt: now,
+        });
+        await db.routineItems.add(item);
+        return item;
+      }),
+      removeHabit: async (routineId, habitId) => db.transaction('rw', db.routineItems, async () => {
+        const item = await db.routineItems.where('[routineId+habitId]').equals([routineId, habitId]).first();
+        if (!item) return;
+        await db.routineItems.delete(item.id);
+        const remaining = await db.routineItems.where('routineId').equals(routineId).toArray();
+        const reordered = remaining.sort((a, b) => a.position - b.position || a.createdAt - b.createdAt)
+          .map((row, position) => RoutineItemSchema.parse({ ...row, position, updatedAt: Date.now() }));
+        if (reordered.length) await db.routineItems.bulkPut(reordered);
+      }),
+      reorderHabits: async (routineId, habitIds) => db.transaction('rw', [db.routines, db.routineItems], async () => {
+        await getRoutine(routineId);
+        const items = await db.routineItems.where('routineId').equals(routineId).toArray();
+        const itemByHabit = new Map(items.map((item) => [item.habitId, item]));
+        if (new Set(habitIds).size !== habitIds.length || habitIds.length !== items.length || habitIds.some((id) => !itemByHabit.has(id))) {
+          throw new Error('Reordering must include every routine habit exactly once.');
+        }
+        const now = Date.now();
+        const reordered = habitIds.map((habitId, position) => {
+          const item = itemByHabit.get(habitId);
+          if (!item) throw new Error(`Habit is not a member of this routine: ${habitId}`);
+          return RoutineItemSchema.parse({ ...item, position, updatedAt: now });
+        });
+        if (reordered.length) await db.routineItems.bulkPut(reordered);
+        return reordered;
+      }),
     },
     habitLogs: {
-      listBetween: async (from, to) => (await db.habitLogs.where('date').between(from, to, true, true).toArray()).map((r) => HabitLogSchema.parse(r)),
-      listForHabit: async (habitId) => (await db.habitLogs.where('habitId').equals(habitId).toArray()).map((r) => HabitLogSchema.parse(r)),
-      toggle: (habitId, date) =>
-        db.transaction('rw', db.habitLogs, async () => {
-          const id = `${habitId}:${date}`; // one log per habit per day makes toggling idempotent
-          if (await db.habitLogs.get(id)) { await db.habitLogs.delete(id); return false; }
-          await db.habitLogs.put(HabitLogSchema.parse({ id, habitId, date, createdAt: Date.now() }));
+      listBetween: async (from, to) => {
+        const start = DateKeySchema.parse(from);
+        const end = DateKeySchema.parse(to);
+        if (start > end) throw new Error('Habit log range start must not follow its end.');
+        return (await db.habitLogs.where('date').between(start, end, true, true).toArray())
+          .map((row) => HabitLogSchema.parse(row));
+      },
+      listForHabit: async (habitId) => (await db.habitLogs.where('habitId').equals(habitId).toArray())
+        .map((row) => HabitLogSchema.parse(row)).sort((a, b) => a.date.localeCompare(b.date)),
+      toggle: (habitId, date) => db.transaction('rw', [db.habits, db.habitLogs], async () => {
+        const validDate = DateKeySchema.parse(date);
+        await getHabit(habitId);
+        const id = `${habitId}:${validDate}`; // one log per habit per calendar day
+        if (await db.habitLogs.get(id)) { await db.habitLogs.delete(id); return false; }
+        await db.habitLogs.add(HabitLogSchema.parse({ id, habitId, date: validDate, createdAt: Date.now() }));
+        return true;
+      }),
+      setForDate: async (habitId, date, checked) => db.transaction('rw', [db.habits, db.habitLogs], async () => {
+        const validDate = DateKeySchema.parse(date);
+        await getHabit(habitId);
+        const id = `${habitId}:${validDate}`;
+        if (checked) {
+          if (!(await db.habitLogs.get(id))) {
+            await db.habitLogs.add(HabitLogSchema.parse({ id, habitId, date: validDate, createdAt: Date.now() }));
+          }
           return true;
-        }),
+        }
+        await db.habitLogs.delete(id);
+        return false;
+      }),
     },
     focus: {
       save: async (s) => { await db.focusSessions.put(FocusSessionSchema.parse(s)); },
@@ -240,12 +548,18 @@ export function createRepositories(db: AppDB): Repositories {
       },
       importData: async (input) => {
         const data = parseBackupData(input);
-        return db.transaction('rw', [db.tasks, db.projects, db.habits, db.habitLogs, db.focusSessions, db.preferences, db.layouts], async () => {
+        return db.transaction('rw', [
+          db.tasks, db.projects, db.habits, db.habitLogs, db.habitSchedules, db.routines, db.routineItems,
+          db.focusSessions, db.preferences, db.layouts,
+        ], async () => {
           const { report, rows } = await createImportPlan(data);
           await db.projects.bulkAdd(rows.projects);
           await db.tasks.bulkAdd(rows.tasks);
           await db.habits.bulkAdd(rows.habits);
           await db.habitLogs.bulkAdd(rows.habitLogs);
+          await db.habitSchedules.bulkAdd(rows.habitSchedules);
+          await db.routines.bulkAdd(rows.routines);
+          await db.routineItems.bulkAdd(rows.routineItems);
           await db.focusSessions.bulkAdd(rows.focusSessions);
           await db.preferences.bulkAdd(rows.preferences);
           await db.layouts.bulkAdd(rows.layouts);
@@ -258,38 +572,44 @@ export function createRepositories(db: AppDB): Repositories {
 
 function parseBackupData(input: unknown): BackupData {
   const backup = BackupImportFileSchema.parse(input);
-  if (backup.version === 1) {
-    return BackupDataSchema.parse({
-      ...backup.data,
-      projects: [],
-      tasks: backup.data.tasks.map((task) => ({
-        ...task, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
-      })),
-      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
-    });
-  }
-  if (backup.version === 2) {
-    return BackupDataSchema.parse({
-      ...backup.data,
-      tasks: backup.data.tasks.map((task) => ({ ...task, planningStatus: 'planned' })),
-      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
-    });
-  }
-  if (backup.version === 3) {
-    return BackupDataSchema.parse({
-      ...backup.data,
-      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false, showCompletedByContext: {} })),
-    });
-  }
-  if (backup.version === 4) {
-    return BackupDataSchema.parse({
-      ...backup.data,
-      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedByContext: {} })),
-    });
-  }
-  return backup.data;
+  if (backup.version === 6) return backup.data;
+  const data = backup.data;
+  const taskRecords = backup.version === 1
+    ? data.tasks.map((task) => ({
+      ...task, planningStatus: 'planned' as const, projectId: null, startDate: null, description: '', tags: [],
+    }))
+    : backup.version === 2
+      ? data.tasks.map((task) => ({ ...task, planningStatus: 'planned' as const }))
+      : data.tasks;
+  const preferences = backup.version <= 3
+    ? data.preferences.map((record) => ({ ...record, showCompletedTasks: false, showCompletedByContext: {} }))
+    : backup.version === 4
+      ? data.preferences.map((record) => ({ ...record, showCompletedByContext: {} }))
+      : data.preferences;
+  const habits = data.habits.map((record) => HabitSchema.parse(record));
+  const logs = data.habitLogs.map((record) => HabitLogSchema.parse(record));
+  const schedules = habits.map((habit) => {
+    const earliestLog = logs.filter((log) => log.habitId === habit.id)
+      .map((log) => DateKeySchema.parse(log.date)).sort()[0];
+    const effectiveFrom = earliestLog ?? DateKeySchema.parse(toDateKey(habit.createdAt));
+    return legacyHabitSchedule(habit, effectiveFrom);
+  });
+  return BackupDataSchema.parse({
+    ...data,
+    projects: 'projects' in data ? data.projects : [],
+    tasks: taskRecords,
+    habits,
+    habitLogs: logs,
+    preferences,
+    habitSchedules: schedules,
+    routines: [],
+    routineItems: [],
+  });
 }
 
 function zeroCounts(): BackupCounts {
-  return { tasks: 0, projects: 0, habits: 0, habitLogs: 0, focusSessions: 0, preferences: 0, layouts: 0 };
+  return {
+    tasks: 0, projects: 0, habits: 0, habitLogs: 0, habitSchedules: 0, routines: 0, routineItems: 0,
+    focusSessions: 0, preferences: 0, layouts: 0,
+  };
 }

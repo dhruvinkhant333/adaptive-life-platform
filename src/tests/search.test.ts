@@ -7,7 +7,7 @@ import { buildSearchItems as buildSearchItemsWithWidgets } from '../utils/search
 
 const items = buildSearchItems({
   tasks: [{ id: '1', title: 'Focus on lab report', planningStatus: 'planned', priority: 'high', category: 'academic', dueDate: null, status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1, projectId: null, startDate: null, description: '', tags: [] }],
-  habits: [{ id: 'h', name: 'Focus reading', frequency: 'daily', weeklyTarget: 7, archived: false, createdAt: 1 }],
+  habits: [{ id: 'h', name: 'Focus reading', description: '', frequency: 'daily', weeklyTarget: 7, archived: false, createdAt: 1, updatedAt: 1 }],
   modules: MODULES, academics: SAMPLE_ACADEMICS,
 });
 
