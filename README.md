@@ -4,7 +4,7 @@ A responsive, local-first productivity prototype built with React, TypeScript, V
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 22.12+ on the 22.x line (recommended and used in CI), 24.x, or 26+ (the locked Vitest version's supported lines)
 - npm 10 or newer
 - A modern browser with IndexedDB support
 
@@ -54,6 +54,8 @@ The browser suite starts its own Vite server on `127.0.0.1:4173`.
 ## Data and privacy
 
 This prototype stores its records in browser IndexedDB. It has no backend, account, cloud synchronization, AI service or production notifications. Clearing browser site data removes local records. The sidebar’s “Saved on this device” status is real local-only status, not simulated synchronization.
+
+Academic, progress/reflection, community, progression, and integrations screens include previews rather than complete modules. Complete PWA installation, offline navigation caching, and background synchronization are not implemented.
 
 ## Documentation
 

@@ -2,7 +2,7 @@
 
 ## Local setup
 
-Use Node.js 20+ and npm 10+, then install dependencies with `npm ci`.
+Use Node.js 22.12+ on the 22.x line (recommended and used in CI), 24.x, or 26+ (the locked Vitest version's supported lines) and npm 10+, then install dependencies with `npm ci`.
 Run the app with `npm run dev`. The exact validation commands are in [Testing](./docs/testing.md).
 
 ## Change guidelines

@@ -7,3 +7,10 @@ dist/
 playwright-report/
 test-results/
 coverage/
+.tmp/
+*.tmp
+*.temp
+*.log
+*.swp
+*.swo
+*~
