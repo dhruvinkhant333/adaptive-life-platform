@@ -3,6 +3,7 @@ import { Check, Circle, Clock3, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AppData } from '../app/types';
 import { TaskWorkspaceList } from './TaskWorkspaceList';
+import { PlanningNavigation } from './PlanningPages';
 import { useTaskStore } from '../app/providers/services';
 import { addDays, toDateKey, weekStartKey } from '../utils/dates';
 import { remainingMs } from '../utils/timer';
@@ -11,7 +12,8 @@ export function PlanPage({ data, onQuickAdd, notify }: { data: AppData; onQuickA
   const tasks = useTaskStore((state) => state.tasks);
   return <section className="page">
     <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Your tasks</h1><p className="subheading">Keep the next useful step clear and manageable.</p></div><div className="heading-actions"><Link className="button secondary" to="/plan/projects">Projects</Link><button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add task</button></div></div>
-    <TaskWorkspaceList tasks={tasks} projects={data.projects} data={data} notify={notify} onQuickAdd={onQuickAdd} />
+    <PlanningNavigation />
+    <TaskWorkspaceList tasks={tasks} projects={data.projects} data={data} notify={notify} completedContext="allTasks" onQuickAdd={onQuickAdd} />
   </section>;
 }
 

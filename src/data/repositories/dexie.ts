@@ -12,7 +12,7 @@ import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs', theme: 'dark', accent: '#3B82F6', density: 'comfortable', fontScale: 1,
-  reducedMotion: false, hiddenModules: [], preset: 'balanced',
+  reducedMotion: false, hiddenModules: [], preset: 'balanced', showCompletedTasks: false, showCompletedByContext: {},
 };
 
 export function createRepositories(db: AppDB): Repositories {
@@ -262,7 +262,29 @@ function parseBackupData(input: unknown): BackupData {
     return BackupDataSchema.parse({
       ...backup.data,
       projects: [],
-      tasks: backup.data.tasks.map((task) => ({ ...task, projectId: null, startDate: null, description: '', tags: [] })),
+      tasks: backup.data.tasks.map((task) => ({
+        ...task, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
+      })),
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
+    });
+  }
+  if (backup.version === 2) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      tasks: backup.data.tasks.map((task) => ({ ...task, planningStatus: 'planned' })),
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
+    });
+  }
+  if (backup.version === 3) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false, showCompletedByContext: {} })),
+    });
+  }
+  if (backup.version === 4) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedByContext: {} })),
     });
   }
   return backup.data;

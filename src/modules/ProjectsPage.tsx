@@ -6,6 +6,7 @@ import type { AppData } from '../app/types';
 import { Modal } from '../components/dialogs/Modal';
 import { ProjectInputSchema, type Project, type ProjectInput } from '../data/schemas';
 import { TaskWorkspaceList } from './TaskWorkspaceList';
+import { PlanningNavigation } from './PlanningPages';
 import { projectProgress } from '../utils/projectProgress';
 
 interface ProjectsPageProps {
@@ -91,7 +92,8 @@ export function ProjectsPage({ data, onQuickAdd, notify }: ProjectsPageProps) {
         {project.status === 'active' && <button className="button primary" onClick={() => onQuickAdd(project.id)}><Plus size={16} /> Add task</button>}
       </div>
       {project.status === 'archived' && <p className="project-archive-note" role="status">Archived projects cannot receive new tasks. Restore this project to add or move tasks here.</p>}
-      <TaskWorkspaceList key={`${project.id}-${project.status}`} tasks={projectTasks} projects={data.projects} data={data} notify={notify} projectId={project.id} showDoneByDefault={project.status === 'archived'} onQuickAdd={project.status === 'active' ? () => onQuickAdd(project.id) : undefined} />
+      <PlanningNavigation />
+      <TaskWorkspaceList key={`${project.id}-${project.status}`} tasks={projectTasks} projects={data.projects} data={data} notify={notify} projectId={project.id} completedContext={`project:${project.id}`} initialPlanningStatus="all" onQuickAdd={project.status === 'active' ? () => onQuickAdd(project.id) : undefined} />
       {dialogProject !== undefined && <ProjectDialog project={dialogProject} open onClose={() => setDialogProject(undefined)} onSave={saveProject} />}
       <Modal title="Archive project?" open={archiveOpen} onClose={() => setArchiveOpen(false)}>
         <div className="form-stack"><p><b>{project.name}</b> will move to Archived. Its tasks and history will stay linked and can still be viewed.</p><div className="dialog-actions"><button className="button secondary" onClick={() => setArchiveOpen(false)}>Cancel</button><button className="button primary" onClick={() => void archiveProject()}>Archive project</button></div></div>
@@ -101,6 +103,7 @@ export function ProjectsPage({ data, onQuickAdd, notify }: ProjectsPageProps) {
 
   return <section className="page">
     <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Projects</h1><p className="subheading">Group related tasks when it helps. Your task list still works without projects.</p></div><button className="button primary" onClick={() => setDialogProject(null)}><Plus size={16} /> New project</button></div>
+    <PlanningNavigation />
     <div className="projects-toolbar">
       <div className="project-filter-tabs" role="group" aria-label="Project status">
         <button type="button" aria-pressed={statusFilter === 'active'} onClick={() => setStatusFilter('active')}>Active <span>{data.projects.filter((item) => item.status === 'active').length}</span></button>

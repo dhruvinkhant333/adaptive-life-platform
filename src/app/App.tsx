@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { defaultWidgets } from '../data/presets';
 import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
-import type { FocusSession, Habit, Layout, Preferences, Project, WidgetConfig } from '../data/schemas';
+import { PreferencesSchema, type FocusSession, type Habit, type Layout, type Preferences, type Project, type WidgetConfig } from '../data/schemas';
 import { loadPresetLayout, resetPresetLayout, saveCustomLayout, savePresetLayout } from '../features/customization/layoutService';
 import { repos, useTaskStore } from './providers/services';
 import { AppShell } from './layouts/AppShell';
@@ -17,6 +17,7 @@ export function App() {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [habitLogs, setHabitLogs] = useState<AppData['habitLogs']>([]);
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const preferencesRef = useRef(preferences);
   const [widgets, setWidgetsState] = useState<WidgetConfig[]>(defaultWidgets('balanced'));
   const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
@@ -25,6 +26,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const refreshTasks = useCallback(async () => { await taskState.load(); }, [taskState.load]);
+  const commitPreferences = useCallback((next: Preferences) => {
+    preferencesRef.current = next;
+    setPreferences(next);
+  }, []);
   const refreshProjects = useCallback(async () => { setProjects(await repos.projects.list()); }, []);
   const refreshHabits = useCallback(async () => {
     const [nextHabits, logs] = await Promise.all([
@@ -56,12 +61,12 @@ export function App() {
     const active = storedActive ? settle(storedActive, Date.now()) : null;
     if (active?.status === 'completed') await repos.focus.save(active);
     const recoveredSessions = active?.status === 'completed' ? await repos.focus.listCompleted() : sessions;
-    setPreferences(prefs);
+    commitPreferences(prefs);
     setWidgetsState(layout);
     setActiveFocus(active && active.status !== 'completed' ? active : null);
     setCompletedFocus(recoveredSessions);
     setCustomLayouts(custom);
-  }, [refreshHabits, refreshProjects, taskState.load]);
+  }, [commitPreferences, refreshHabits, refreshProjects, taskState.load]);
 
   useEffect(() => {
     let mounted = true;
@@ -98,13 +103,20 @@ export function App() {
   }, [preferences]);
 
   const updatePreferences: AppData['updatePreferences'] = async (patch) => {
-    const next = await repos.preferences.save(patch);
-    setPreferences(next);
+    const previous = preferencesRef.current;
+    const optimistic = PreferencesSchema.parse({ ...previous, ...patch, id: 'prefs' });
+    commitPreferences(optimistic);
+    try {
+      commitPreferences(await repos.preferences.save(patch));
+    } catch (error) {
+      if (preferencesRef.current === optimistic) commitPreferences(previous);
+      throw error;
+    }
   };
   const switchPreset: AppData['switchPreset'] = async (preset) => {
     const nextWidgets = await loadPresetLayout(repos.layouts, preset);
     const nextPrefs = await repos.preferences.save({ preset });
-    setPreferences(nextPrefs);
+    commitPreferences(nextPrefs);
     setWidgetsState(nextWidgets);
   };
   const setWidgets: AppData['setWidgets'] = async (next) => {

@@ -1,5 +1,6 @@
 import type { Task } from '../data/schemas';
 import { toDateKey } from './dates';
+import { selectOverdueTasks, selectTodayTasks } from './planning';
 
 export interface DailyTaskProgress {
   scheduledToday: Task[];
@@ -10,15 +11,15 @@ export interface DailyTaskProgress {
   percentage: number;
 }
 
-/** Progress is completed tasks among tasks whose due date is the requested day. */
+/** Progress is completed tasks among planned tasks due or starting on the requested day. */
 export function dailyTaskProgress(tasks: Task[], date: string): DailyTaskProgress {
-  const scheduledToday = tasks.filter((task) => task.dueDate === date);
+  const scheduledToday = selectTodayTasks(tasks, date, true);
   const completedScheduledToday = scheduledToday.filter((task) => task.status === 'done');
   const completedToday = tasks.filter(
-    (task) => task.status === 'done' && task.completedAt !== null && toDateKey(task.completedAt) === date,
+    (task) => task.planningStatus === 'planned' && task.status === 'done' && task.completedAt !== null && toDateKey(task.completedAt) === date,
   );
-  const overdue = tasks.filter((task) => task.status === 'open' && task.dueDate !== null && task.dueDate < date);
-  const withoutDueDate = tasks.filter((task) => task.dueDate === null);
+  const overdue = selectOverdueTasks(tasks, date);
+  const withoutDueDate = tasks.filter((task) => task.planningStatus === 'planned' && task.dueDate === null);
 
   return {
     scheduledToday,

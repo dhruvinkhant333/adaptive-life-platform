@@ -5,7 +5,7 @@ import type { BackupFile, ImportReport } from '../schemas/backup';
 export interface TaskRepository {
   list(): Promise<Task[]>;
   create(input: TaskInput): Promise<Task>;
-  update(id: string, patch: Partial<Pick<Task, 'title' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags'>>): Promise<Task>;
+  update(id: string, patch: Partial<Pick<Task, 'title' | 'planningStatus' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags' | 'subtasks'>>): Promise<Task>;
   setStatus(id: string, status: Task['status']): Promise<Task>;
   toggleSubtask(id: string, subtaskId: string): Promise<Task>;
   remove(id: string): Promise<void>;

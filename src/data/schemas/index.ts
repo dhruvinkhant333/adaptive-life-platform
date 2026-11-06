@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const PrioritySchema = z.enum(['high', 'medium', 'low']);
 export const CategorySchema = z.enum(['academic', 'fitness', 'mind', 'work', 'personal']);
+export const PlanningStatusSchema = z.enum(['inbox', 'planned']);
 export const DateKeySchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
   .refine((value) => {
@@ -30,6 +31,7 @@ export const TaskTagsSchema = z.array(z.string().trim().min(1).max(40)).max(30).
   return [...new Set(normalized)];
 });
 export const TaskSchema = TaskV1Schema.extend({
+  planningStatus: PlanningStatusSchema.default('planned'),
   projectId: z.string().trim().min(1).nullable().default(null),
   startDate: DateKeySchema.nullable().default(null),
   description: z.string().trim().max(5000).default(''),
@@ -37,6 +39,7 @@ export const TaskSchema = TaskV1Schema.extend({
 });
 export const TaskInputSchema = z.object({
   title: TaskSchema.shape.title,
+  planningStatus: PlanningStatusSchema.default('planned'),
   priority: PrioritySchema.default('medium'),
   category: CategorySchema.default('personal'),
   dueDate: DateKeySchema.nullable().default(null),
@@ -113,6 +116,8 @@ export const PreferencesSchema = z.object({
   reducedMotion: z.boolean(),
   hiddenModules: z.array(ModuleIdSchema),
   preset: PresetKeySchema,
+  showCompletedTasks: z.boolean().default(false),
+  showCompletedByContext: z.record(z.string(), z.boolean()).default({}),
 });
 
 export const WidgetTypeSchema = z.enum(['welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests']);
@@ -133,6 +138,7 @@ export const LayoutSchema = z.object({
 
 export type Task = z.infer<typeof TaskSchema>;
 export type TaskV1 = z.infer<typeof TaskV1Schema>;
+export type PlanningStatus = z.infer<typeof PlanningStatusSchema>;
 export type TaskInput = z.input<typeof TaskInputSchema>;
 export type Project = z.infer<typeof ProjectSchema>;
 export type ProjectInput = z.input<typeof ProjectInputSchema>;

@@ -10,7 +10,7 @@ npm test
 npm run build
 ```
 
-Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion, dated habit logs, focus recovery, preference/layout persistence, preset isolation, search, project validation, CRUD/archive/restore, task relationships and derived project progress, version 2-to-3 migration, and version 1/2 backup compatibility.
+Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion and planning-state transitions, dated selectors and weekly agenda, combined filtering/sorting, independent context-specific completed visibility and legacy fallback, habit logs, focus recovery, preference/layout persistence, preset isolation, search, project validation, CRUD/archive/restore, task relationships and derived project progress, version 4-to-5 database migration, and version 1-4 backup compatibility.
 
 ## Browser journeys
 
@@ -26,7 +26,7 @@ Then run:
 npm run test:e2e
 ```
 
-Playwright starts Vite on `127.0.0.1:4173` and runs task/habit/focus/customization and project/task-assignment journeys in desktop and mobile Chromium, plus mobile navigation and dialog checks. Test contexts have isolated browser storage. Browser reports and traces are generated locally and ignored by Git.
+Playwright starts Vite on `127.0.0.1:4173` and runs task/habit/focus/customization, projects, Inbox capture, Today/Upcoming/Overdue scheduling, persistent completed-task visibility across navigation and reload, task filters/sorting, search deep links, and project/task-assignment journeys in desktop and mobile Chromium, plus navigation and dialog checks. Test contexts have isolated browser storage. Browser reports and traces are generated locally and ignored by Git.
 
 ## Scope not yet covered
 

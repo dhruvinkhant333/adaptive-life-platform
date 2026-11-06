@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
-import { Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, Inbox, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTaskStore } from '../providers/services';
 import type { AppData } from '../types';
@@ -21,6 +21,10 @@ const FocusPage = lazy(() => import('../../modules/WorkspacePages').then((module
 const HabitsPage = lazy(() => import('../../modules/WorkspacePages').then((module) => ({ default: module.HabitsPage })));
 const PlanPage = lazy(() => import('../../modules/WorkspacePages').then((module) => ({ default: module.PlanPage })));
 const ProjectsPage = lazy(() => import('../../modules/ProjectsPage').then((module) => ({ default: module.ProjectsPage })));
+const InboxPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.InboxPage })));
+const UpcomingPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.UpcomingPage })));
+const OverduePage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.OverduePage })));
+const TaskDetailPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.TaskDetailPage })));
 
 export function AppShell({ data, onDismissError }: AppShellProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -34,7 +38,13 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
   const addTask = useTaskStore((state) => state.add);
   const tasks = useTaskStore((state) => state.tasks);
   const visibleNav = visibleDesktopNav(data.preferences.hiddenModules);
-  const title = location.pathname === '/' ? 'Today' : location.pathname === '/more' ? 'More' : location.pathname === '/discover' ? 'Discover' : location.pathname.startsWith('/plan/projects') ? 'Projects' : MODULES.find((item) => item.path === location.pathname)?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Adaptive Life');
+  const title = location.pathname === '/' ? 'Today' : location.pathname === '/more' ? 'More' : location.pathname === '/discover' ? 'Discover'
+    : location.pathname.startsWith('/plan/projects') ? 'Projects'
+      : location.pathname.startsWith('/plan/inbox') ? 'Inbox'
+        : location.pathname.startsWith('/plan/upcoming') ? 'Upcoming'
+          : location.pathname.startsWith('/plan/overdue') ? 'Overdue'
+            : location.pathname.startsWith('/plan/task/') ? 'Task details'
+              : MODULES.find((item) => item.path === location.pathname)?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Adaptive Life');
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 3500);
@@ -76,9 +86,14 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       <div className="nav-caption">WORKSPACE</div>
       <nav className="primary-nav">{visibleNav.map((item) => {
         const Icon = NAV_ICONS[item.id];
-        return <Fragment key={item.path}><NavLink to={item.path} end={item.path === '/' || item.path === '/plan'} aria-label={item.label} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
+        return <Fragment key={item.path}><NavLink to={item.path} end={item.path === '/'} aria-label={item.label} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
           <span className={`nav-glyph glyph-${item.id}`} aria-hidden="true"><Icon size={18} /></span><span>{item.label}</span>{item.path === '/plan' && tasks.filter((task) => task.status === 'open').length > 0 && <small className="nav-count">{tasks.filter((task) => task.status === 'open').length}</small>}
-        </NavLink>{item.id === 'plan' && <NavLink to="/plan/projects" aria-label="Projects" title="Projects" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><FolderKanban size={17} /></span><span>Projects</span></NavLink>}</Fragment>;
+        </NavLink>{item.id === 'plan' && <>
+          <NavLink to="/plan/inbox" end aria-label="Inbox" title="Inbox" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><Inbox size={17} /></span><span>Inbox</span></NavLink>
+          <NavLink to="/plan/upcoming" end aria-label="Upcoming" title="Upcoming" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><CalendarDays size={17} /></span><span>Upcoming</span></NavLink>
+          <NavLink to="/plan/overdue" end aria-label="Overdue" title="Overdue" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><AlarmClock size={17} /></span><span>Overdue</span></NavLink>
+          <NavLink to="/plan/projects" aria-label="Projects" title="Projects" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><FolderKanban size={17} /></span><span>Projects</span></NavLink>
+        </>}</Fragment>;
       })}</nav>
       <div className="nav-caption secondary-caption">YOUR SPACE</div>
       <nav className="primary-nav"><NavLink to="/more" className={({ isActive }) => `nav-link ${isActive || location.pathname === '/settings' ? 'active' : ''}`}><span className="nav-glyph"><MoreHorizontal size={18} /></span><span>More</span></NavLink></nav>
@@ -102,6 +117,10 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
         <Suspense fallback={<div className="page-loading" role="status">Loading this workspace…</div>}><Routes>
           <Route path="/" element={<Dashboard data={data} onQuickAdd={() => openQuickAdd()} notify={notify} />} />
           <Route path="/plan" element={<PlanPage data={data} onQuickAdd={() => openQuickAdd()} notify={notify} />} />
+          <Route path="/plan/inbox" element={<InboxPage data={data} notify={notify} />} />
+          <Route path="/plan/upcoming" element={<UpcomingPage data={data} notify={notify} />} />
+          <Route path="/plan/overdue" element={<OverduePage data={data} notify={notify} />} />
+          <Route path="/plan/task/:taskId" element={<TaskDetailPage data={data} notify={notify} />} />
           <Route path="/plan/projects" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
           <Route path="/plan/projects/:projectId" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
           <Route path="/habits" element={<HabitsPage data={data} />} />
@@ -119,7 +138,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       })}</nav>
     </div>
     <QuickAddDialog open={quickAddOpen} onClose={() => { setQuickAddOpen(false); setQuickAddProjectId(null); }} onCreate={createTask} projects={data.projects} initialProjectId={quickAddProjectId} />
-    <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} tasks={tasks} habits={data.habits} hiddenModules={data.preferences.hiddenModules} widgets={data.widgets.map((widget) => widget.type)} onNavigate={navigateTo} />
+    <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} tasks={tasks} projects={data.projects} habits={data.habits} hiddenModules={data.preferences.hiddenModules} widgets={data.widgets.map((widget) => widget.type)} onNavigate={navigateTo} />
     <Modal title="Notifications" open={notificationsOpen} onClose={() => setNotificationsOpen(false)}>
       <div className="notice-card"><b>Not connected</b><p>Production notifications and reminders are not implemented. This prototype does not request notification permissions.</p></div>
     </Modal>

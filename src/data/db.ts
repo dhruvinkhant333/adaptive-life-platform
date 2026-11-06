@@ -54,5 +54,31 @@ export class AppDB extends Dexie {
         task.tags ??= [];
       }),
     );
+    this.version(4).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+    }).upgrade((transaction) =>
+      transaction.table('tasks').toCollection().modify((task: Record<string, unknown>) => {
+        task.planningStatus ??= 'planned';
+      }),
+    );
+    this.version(5).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+    }).upgrade((transaction) =>
+      transaction.table('preferences').toCollection().modify((preferences: Record<string, unknown>) => {
+        preferences.showCompletedTasks ??= false;
+      }),
+    );
   }
 }

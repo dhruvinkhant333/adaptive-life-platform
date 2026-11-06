@@ -12,6 +12,8 @@ import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget, se
 import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
 import { toDateKey } from '../../utils/dates';
 import { dailyTaskProgress } from '../../utils/dailyProgress';
+import { selectTodayTasks, setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
+import { Link } from 'react-router-dom';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
 
@@ -22,8 +24,9 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const tasks = useTaskStore((state) => state.tasks);
   const toggleTask = useTaskStore((state) => state.toggle);
   const todayKey = toDateKey();
-  const openTasks = useMemo(() => tasks.filter((task) => task.status === 'open'), [tasks]);
-  const todayTasks = useMemo(() => openTasks.filter((task) => !task.dueDate || task.dueDate <= todayKey), [openTasks, todayKey]);
+  const showCompletedToday = showCompletedForContext(data.preferences, 'today');
+  const todayTasks = useMemo(() => selectTodayTasks(tasks, todayKey).sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority])), [tasks, todayKey]);
+  const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday), [showCompletedToday, tasks, todayKey]);
   const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
   const doneHabits = data.habits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
   const progress = taskProgress.percentage;
@@ -66,6 +69,20 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         </button>
       </div>
     </div>
+
+    <TodayPlanCard
+      tasks={todayVisibleTasks}
+      total={taskProgress.scheduledToday.length}
+      completed={taskProgress.completedScheduledToday.length}
+      overdue={taskProgress.overdue.length}
+      showCompleted={showCompletedToday}
+      onShowCompleted={(showCompleted) => {
+        void data.updatePreferences({ showCompletedByContext: setShowCompletedForContext(data.preferences, 'today', showCompleted) }).catch((error) =>
+          data.showError(error instanceof Error ? error.message : 'Completed-task preference could not be saved.'),
+        );
+      }}
+      onToggle={(id) => void toggleTask(id).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}
+    />
 
     {editing && <div className="editor-panel" aria-label="Dashboard editor">
       <div className="editor-title"><div><h2>Dashboard library</h2><p>Add, arrange and resize widgets. Your {PRESET_LABELS[data.preferences.preset]} layout is saved separately.</p></div>
@@ -121,6 +138,24 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
           <button className="icon-button danger-hover" aria-label={`Remove ${WIDGET_META[widget.type].title}`} onClick={() => change((current) => removeWidget(current, widget.id))}><X size={15} /></button>
         </div>}
       </article>)}</div>}
+  </section>;
+}
+
+function TodayPlanCard({ tasks, total, completed, overdue, showCompleted, onShowCompleted, onToggle }: {
+  tasks: Task[]; total: number; completed: number; overdue: number; showCompleted: boolean;
+  onShowCompleted(value: boolean): void; onToggle(id: string): void;
+}) {
+  const percent = total ? Math.round((completed / total) * 100) : 0;
+  return <section className="panel today-plan-panel" aria-label="Today’s plan">
+    <div className="panel-heading"><div><h2>Today’s plan</h2><p>{completed} of {total} scheduled tasks complete</p></div><div className="today-plan-links">
+      {overdue > 0 && <Link to="/plan/overdue">{overdue} overdue</Link>}<Link to="/plan">Open task list</Link><Link to="/plan/inbox">Inbox</Link>
+    </div></div>
+    <div className="today-progress-line"><div className="project-progress-track" role="progressbar" aria-label="Today’s task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div><b>{percent}%</b></div>
+    <div className="panel-toolbar"><span>{tasks.length} {showCompleted ? 'scheduled' : 'open'} {tasks.length === 1 ? 'task' : 'tasks'}</span><label className="check-label"><input type="checkbox" checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} /> Show completed</label></div>
+    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => <li key={task.id}>
+      <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => onToggle(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
+      <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link><span className={`priority-label ${task.priority}`}>{task.priority}</span>
+    </li>)}</ul> : <div className="widget-empty">{showCompleted ? 'Nothing scheduled for today yet.' : 'Your open tasks for today are clear.'}</div>}
   </section>;
 }
 

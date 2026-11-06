@@ -27,7 +27,7 @@ const oldHabit = {
 };
 
 describe('project and task data foundation', () => {
-  it('migrates v2 databases to v3 without losing existing records or IDs', async () => {
+  it('upgrades v2 databases through v3-v5 without losing existing records or IDs', async () => {
     const name = `project-migration-${Math.random()}`;
     const legacy = new Dexie(name);
     legacy.version(1).stores({
@@ -64,21 +64,21 @@ describe('project and task data foundation', () => {
     const migrated = new AppDB(name);
     await migrated.open();
     expect(await migrated.tasks.get('existing-task')).toEqual({
-      ...oldTask, projectId: null, startDate: null, description: '', tags: [],
+      ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
     });
     expect(await migrated.habits.get('existing-habit')).toEqual(oldHabit);
     expect(await migrated.habitLogs.get('existing-habit:2026-11-06')).toMatchObject({ habitId: 'existing-habit' });
     expect(await migrated.focusSessions.get('existing-focus')).toMatchObject({ id: 'existing-focus' });
-    expect(await migrated.preferences.get('prefs')).toMatchObject({ theme: 'light', preset: 'balanced' });
+    expect(await migrated.preferences.get('prefs')).toMatchObject({ theme: 'light', preset: 'balanced', showCompletedTasks: false });
     expect(await migrated.layouts.get('preset:balanced')).toMatchObject({ id: 'preset:balanced' });
     expect(await migrated.projects.count()).toBe(0);
     expect(migrated.tasks.schema.indexes.map((index) => index.name)).toEqual(expect.arrayContaining([
-      'status', 'dueDate', 'category', 'createdAt', 'projectId', 'startDate', '[projectId+status]', '[projectId+dueDate]',
+      'status', 'dueDate', 'category', 'createdAt', 'projectId', 'startDate', 'planningStatus', '[planningStatus+status]', '[projectId+status]', '[projectId+dueDate]',
     ]));
     migrated.close();
   });
 
-  it('upgrades a realistic v1 database through v2 and v3 without losing existing records', async () => {
+  it('upgrades a realistic v1 database through v2-v5 without losing existing records', async () => {
     const name = `project-migration-v1-${Math.random()}`;
     const legacy = new Dexie(name);
     legacy.version(1).stores({
@@ -112,16 +112,41 @@ describe('project and task data foundation', () => {
     const migrated = new AppDB(name);
     await migrated.open();
     expect(await migrated.tasks.get(oldTask.id)).toEqual({
-      ...oldTask, projectId: null, startDate: null, description: '', tags: [],
+      ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
     });
     expect(await migrated.habits.get(oldHabit.id)).toEqual(oldHabit);
     expect(await migrated.habitLogs.get(habitLog.id)).toEqual(habitLog);
     expect(await migrated.focusSessions.get(focusSession.id)).toEqual({
       ...focusSession, linkedTaskId: null, subjectId: null,
     });
-    expect(await migrated.preferences.get('prefs')).toEqual(preferences);
+    expect(await migrated.preferences.get('prefs')).toEqual({ ...preferences, showCompletedTasks: false });
     expect(await migrated.layouts.get(layout.id)).toEqual(layout);
     expect(await migrated.projects.count()).toBe(0);
+    migrated.close();
+  });
+
+  it('backfills the completed-task preference for existing v4 preference records', async () => {
+    const name = `preferences-v4-migration-${Math.random()}`;
+    const legacy = new Dexie(name);
+    legacy.version(4).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+    });
+    const oldPreferences = {
+      id: 'prefs', theme: 'light', accent: '#3B82F6', density: 'compact', fontScale: 1.1,
+      reducedMotion: true, hiddenModules: [], preset: 'academic',
+    };
+    await legacy.table('preferences').put(oldPreferences);
+    legacy.close();
+
+    const migrated = new AppDB(name);
+    await migrated.open();
+    expect(await migrated.preferences.get('prefs')).toEqual({ ...oldPreferences, showCompletedTasks: false });
     migrated.close();
   });
 
@@ -253,7 +278,7 @@ describe('project and task data foundation', () => {
     expect(await repos.habits.list()).toContainEqual(oldHabit);
   });
 
-  it('exports and imports v2 backups with projects and linked tasks', async () => {
+  it('exports and imports v5 backups with projects, planning state and preferences', async () => {
     const source = fresh();
     const project = await source.projects.create({ name: 'Backup project', description: 'Retain the relationship' });
     const task = await source.tasks.create({
@@ -265,7 +290,10 @@ describe('project and task data foundation', () => {
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     const focusSession = { ...createSession(60_000, 500, task.id), status: 'completed' as const, completedAt: 60_500 };
     await source.focus.save(focusSession);
-    await source.preferences.save({ theme: 'light' });
+    await source.preferences.save({
+      theme: 'light', showCompletedTasks: true,
+      showCompletedByContext: { allTasks: false, 'project:backup': true },
+    });
     const layout = {
       id: 'custom:backup-layout', name: 'Backup layout', presetKey: null as null, widgets: [], updatedAt: 700,
     };
@@ -273,17 +301,20 @@ describe('project and task data foundation', () => {
     const savedLayout = await source.layouts.get(layout.id);
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      version: 2,
+      version: 5,
       data: {
         projects: [expect.objectContaining({ id: project.id, status: 'archived' })],
         tasks: [expect.objectContaining({
-          id: task.id, projectId: project.id, startDate: '2026-11-06',
+          id: task.id, planningStatus: 'planned', projectId: project.id, startDate: '2026-11-06',
           description: 'Task details', tags: ['planning'], subtasks: task.subtasks,
         })],
         habits: [expect.objectContaining({ id: habit.id })],
         habitLogs: [expect.objectContaining({ id: `${habit.id}:2026-11-06` })],
         focusSessions: [expect.objectContaining({ id: focusSession.id, linkedTaskId: task.id, status: 'completed' })],
-        preferences: [expect.objectContaining({ id: 'prefs', theme: 'light' })],
+        preferences: [expect.objectContaining({
+          id: 'prefs', theme: 'light', showCompletedTasks: true,
+          showCompletedByContext: { allTasks: false, 'project:backup': true },
+        })],
         layouts: [expect.objectContaining({ id: layout.id, name: layout.name })],
       },
     });
@@ -296,7 +327,10 @@ describe('project and task data foundation', () => {
     expect(await target.habits.list()).toContainEqual(habit);
     expect(await target.habitLogs.listForHabit(habit.id)).toEqual(await source.habitLogs.listForHabit(habit.id));
     expect(await target.focus.listCompleted()).toContainEqual(focusSession);
-    expect(await target.preferences.get()).toMatchObject({ theme: 'light' });
+    expect(await target.preferences.get()).toMatchObject({
+      theme: 'light', showCompletedTasks: true,
+      showCompletedByContext: { allTasks: false, 'project:backup': true },
+    });
     expect(await target.layouts.get(layout.id)).toEqual(savedLayout);
   });
 
