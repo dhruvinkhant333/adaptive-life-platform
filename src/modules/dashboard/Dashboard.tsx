@@ -11,6 +11,7 @@ import type { Task, WidgetConfig } from '../../data/schemas';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget, setWidgetOption } from '../../features/customization/layoutOps';
 import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
 import { toDateKey } from '../../utils/dates';
+import { dailyTaskProgress } from '../../utils/dailyProgress';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
 
@@ -22,10 +23,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const toggleTask = useTaskStore((state) => state.toggle);
   const todayKey = toDateKey();
   const openTasks = useMemo(() => tasks.filter((task) => task.status === 'open'), [tasks]);
-  const todayTasks = openTasks.filter((task) => !task.dueDate || task.dueDate <= todayKey).slice(0, 4);
-  const completedToday = tasks.filter((task) => task.status === 'done' && task.completedAt && toDateKey(task.completedAt) === todayKey).length;
+  const todayTasks = useMemo(() => openTasks.filter((task) => !task.dueDate || task.dueDate <= todayKey), [openTasks, todayKey]);
+  const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
   const doneHabits = data.habits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
-  const progress = tasks.length ? Math.round((completedToday / Math.max(1, tasks.length)) * 100) : 0;
+  const progress = taskProgress.percentage;
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
     try { await data.setWidgets(widgets); } catch (e) { data.showError(e instanceof Error ? e.message : 'Dashboard layout could not be saved.'); }
@@ -90,13 +91,17 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     </div>}
 
     {data.widgets.length === 0 ? <div className="empty-state"><div className="empty-icon"><Grip /></div><h2>Your dashboard is a blank canvas</h2><p>Add a widget to create a view that works for you.</p><button className="button primary" onClick={() => setEditing(true)}><Plus size={16} /> Browse widgets</button></div> :
-      <div className="widget-grid">{data.widgets.map((widget, index) => <article key={widget.id} className={`widget-card span-${widget.size}`}>
+      <div className="widget-grid">{data.widgets.map((widget, index) => <article id={`widget-${widget.type}`} key={widget.id} className={`widget-card span-${widget.size}`}>
         <WidgetContent
           widget={widget}
           data={data}
           taskCount={tasks.length}
           todayTasks={todayTasks}
-          completedToday={completedToday}
+          completedToday={taskProgress.completedScheduledToday.length}
+          scheduledToday={taskProgress.scheduledToday.length}
+          completedAnyToday={taskProgress.completedToday.length}
+          overdueCount={taskProgress.overdue.length}
+          undatedCount={taskProgress.withoutDueDate.length}
           doneHabits={doneHabits}
           progress={progress}
           onQuickAdd={onQuickAdd}
@@ -119,9 +124,9 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   </section>;
 }
 
-function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, doneHabits, progress, onQuickAdd, onToggleTask }: {
+function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, doneHabits, progress, onQuickAdd, onToggleTask }: {
   widget: WidgetConfig; data: AppData; taskCount: number; todayTasks: Task[];
-  completedToday: number; doneHabits: number; progress: number; onQuickAdd(): void; onToggleTask(id: string): void;
+  completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; doneHabits: number; progress: number; onQuickAdd(): void; onToggleTask(id: string): void;
 }) {
   const title = WIDGET_META[widget.type].title;
   const maxItems = typeof widget.options.maxItems === 'number' ? widget.options.maxItems : 4;
@@ -140,11 +145,11 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, do
   }, [active?.status, focusRemaining]);
   const [minute, second] = [Math.floor(focusRemaining / 60_000), Math.floor((focusRemaining % 60_000) / 1000)];
   const habitLogs = data.habitLogs;
-  const completionLabel = `${completedToday} completed today`;
+  const completionLabel = `${completedToday} of ${scheduledToday} planned today`;
   switch (widget.type) {
     case 'welcome': return <div className="welcome-widget">
       <div className="welcome-copy"><span className="welcome-icon"><Sparkles size={18} /></span><span className="eyebrow">YOUR DAILY OVERVIEW</span>
-        <h2>Make room for what matters.</h2><p>{openSummary(todayTasks.length, doneHabits, data.habits.length)}</p>
+        <h2>Make room for what matters.</h2><p>{openSummary(scheduledToday, completedToday, overdueCount, undatedCount, doneHabits, data.habits.length)}</p>
       </div>
       <div className="welcome-metrics"><div className="progress-ring" style={{ '--progress': `${progress}%` } as CSSProperties & { '--progress': string }}><span>{progress}<small>%</small></span></div><div><b>{completionLabel}</b><small>{data.habits.length - doneHabits} habits left to check in</small></div></div>
       <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
@@ -182,7 +187,7 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, do
       <span className="disclaimer">Illustrative activity · not a measured productivity score</span>
     </WidgetHeader>;
     case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="From your records">
-      <div className="stats-row"><div><b>{taskCount}</b><small>Tasks</small></div><div><b>{completedToday}</b><small>Done today</small></div><div><b>{doneHabits}</b><small>Habits today</small></div></div>
+      <div className="stats-row"><div><b>{taskCount}</b><small>Tasks total</small></div><div><b>{completedAnyToday}</b><small>Completed today</small></div><div><b>{doneHabits}</b><small>Habits today</small></div></div>
     </WidgetHeader>;
     case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Optional preview">
       <div className="xp-line"><span className="level-badge">04</span><div><b>Steady progress</b><small>Illustrative progression only</small></div><strong>620 <small>XP</small></strong></div><div className="bar-track"><i style={{ width: '62%' }} /></div>
@@ -197,8 +202,9 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, do
 function WidgetHeader({ icon, title, detail, children }: { icon: ReactNode; title: string; detail: string; children: ReactNode }) {
   return <><header className="widget-header"><div className="widget-title-icon">{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
 }
-function openSummary(tasks: number, doneHabits: number, habitCount: number) {
-  if (!tasks && !habitCount) return 'Start with one small step, or shape your dashboard around your day.';
-  if (!tasks && doneHabits >= habitCount) return 'You have checked in on your habits. Take a moment to notice that.';
-  return `${tasks} ${tasks === 1 ? 'priority' : 'priorities'} to keep in view, and ${Math.max(0, habitCount - doneHabits)} habit check-ins left.`;
+function openSummary(scheduled: number, completed: number, overdue: number, undated: number, doneHabits: number, habitCount: number) {
+  const taskSummary = `${scheduled} planned today, ${completed} complete, ${overdue} overdue, ${undated} without a due date`;
+  if (!scheduled && !habitCount) return `Start with one small step. ${taskSummary}.`;
+  if (!scheduled && doneHabits >= habitCount) return `You have checked in on your habits. ${taskSummary}.`;
+  return `${taskSummary}. ${Math.max(0, habitCount - doneHabits)} habit check-ins left.`;
 }

@@ -45,26 +45,28 @@ export function App() {
     }
     setCompletedFocus(completedSessions);
   }, []);
+  const refreshAll = useCallback(async () => {
+    await Promise.all([taskState.load(), refreshHabits()]);
+    const [prefs, storedActive, sessions, custom] = await Promise.all([
+      repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(),
+    ]);
+    const layout = await loadPresetLayout(repos.layouts, prefs.preset);
+    const active = storedActive ? settle(storedActive, Date.now()) : null;
+    if (active?.status === 'completed') await repos.focus.save(active);
+    const recoveredSessions = active?.status === 'completed' ? await repos.focus.listCompleted() : sessions;
+    setPreferences(prefs);
+    setWidgetsState(layout);
+    setActiveFocus(active && active.status !== 'completed' ? active : null);
+    setCompletedFocus(recoveredSessions);
+    setCustomLayouts(custom);
+  }, [refreshHabits, taskState.load]);
 
   useEffect(() => {
     let mounted = true;
     void (async () => {
       try {
-        await Promise.all([taskState.load(), refreshHabits()]);
-        const [prefs, storedActive, sessions, custom] = await Promise.all([
-          repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(),
-        ]);
+        await refreshAll();
         if (!mounted) return;
-        const layout = await loadPresetLayout(repos.layouts, prefs.preset);
-        if (!mounted) return;
-        const active = storedActive ? settle(storedActive, Date.now()) : null;
-        if (active?.status === 'completed') await repos.focus.save(active);
-        const recoveredSessions = active?.status === 'completed' ? await repos.focus.listCompleted() : sessions;
-        setPreferences(prefs);
-        setWidgetsState(layout);
-        setActiveFocus(active && active.status !== 'completed' ? active : null);
-        setCompletedFocus(recoveredSessions);
-        setCustomLayouts(custom);
         setLoading(false);
       } catch (e) {
         if (mounted) {
@@ -74,7 +76,7 @@ export function App() {
       }
     })();
     return () => { mounted = false; };
-  }, [refreshHabits, taskState.load]);
+  }, [refreshAll]);
 
   useEffect(() => {
     const applyTheme = () => {
@@ -127,9 +129,9 @@ export function App() {
     await repos.habitLogs.toggle(id, toDateKey());
     await refreshHabits();
   };
-  const startFocus: AppData['startFocus'] = async (durationMinutes) => {
+  const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null) => {
     if (activeFocus) return;
-    const session = createSession(durationMinutes * 60_000, Date.now());
+    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId);
     await repos.focus.save(session);
     setActiveFocus(session);
   };
@@ -154,7 +156,7 @@ export function App() {
   const showError = (message: string) => setError(message);
   const data: AppData = {
     tasks: taskState.tasks, habits, habitLogs, preferences, widgets, customLayouts, activeFocus, completedFocus,
-    loading, error, refreshTasks, refreshHabits, addHabit, toggleHabit, updatePreferences, switchPreset,
+    loading, error, refreshTasks, refreshHabits, refreshAll, addHabit, toggleHabit, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
     resetFocus, refreshFocus, showError,
   };

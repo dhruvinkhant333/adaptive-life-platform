@@ -3,6 +3,7 @@ import { DESKTOP_NAV, MODULES, MOBILE_NAV, visibleDesktopNav, visibleModules } f
 import { SAMPLE_ACADEMICS } from '../data/mock-data/academics';
 import { buildSearchItems, search } from '../utils/search';
 import { contrastRatio, readableOn } from '../utils/contrast';
+import { buildSearchItems as buildSearchItemsWithWidgets } from '../utils/search';
 
 const items = buildSearchItems({
   tasks: [{ id: '1', title: 'Focus on lab report', priority: 'high', category: 'academic', dueDate: null, status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1 }],
@@ -18,6 +19,14 @@ describe('global search', () => {
     expect(search(items, 'edge')[0].type).toBe('academic');
     expect(search(items, '  ')).toEqual([]);
     expect(search(items, 'zzzz')).toEqual([]);
+  });
+  it('only exposes configured widgets and routes settings to actual section anchors', () => {
+    const subset = buildSearchItemsWithWidgets({
+      tasks: [], habits: [], modules: [], academics: [], widgets: ['focus'],
+    });
+    expect(subset.some((item) => item.type === 'widget' && item.id === 'focus' && item.to === '/#widget-focus')).toBe(true);
+    expect(subset.some((item) => item.type === 'widget' && item.id === 'habits')).toBe(false);
+    expect(subset.find((item) => item.type === 'setting' && item.id === 'local-data')?.to).toBe('/settings#settings-local-data');
   });
 });
 describe('navigation data', () => {

@@ -2,19 +2,35 @@ import type { Habit, Task, WidgetType } from '../data/schemas';
 import type { ModuleInfo } from '../data/modules';
 import { WIDGET_META } from '../data/widgets';
 
-export type SearchType = 'task' | 'habit' | 'widget' | 'module' | 'academic';
+export type SearchType = 'task' | 'habit' | 'widget' | 'module' | 'academic' | 'setting';
 export interface SearchItem { type: SearchType; id: string; label: string; hint?: string; to?: string }
 export interface SearchGroup { type: SearchType; items: SearchItem[] }
-export const GROUP_LABELS: Record<SearchType, string> = { task: 'Tasks', habit: 'Habits', widget: 'Dashboard widgets', module: 'Destinations', academic: 'Academics' };
-const ORDER: SearchType[] = ['task', 'habit', 'module', 'widget', 'academic'];
+export const GROUP_LABELS: Record<SearchType, string> = { task: 'Tasks', habit: 'Habits', widget: 'Dashboard widgets', module: 'Destinations', academic: 'Academics', setting: 'Settings' };
+const ORDER: SearchType[] = ['task', 'habit', 'module', 'widget', 'academic', 'setting'];
 
-export function buildSearchItems(src: { tasks: Task[]; habits: Habit[]; modules: ModuleInfo[]; academics: { id: string; label: string; hint?: string }[] }): SearchItem[] {
+export function buildSearchItems(src: {
+  tasks: Task[];
+  habits: Habit[];
+  modules: ModuleInfo[];
+  academics: { id: string; label: string; hint?: string }[];
+  widgets?: WidgetType[];
+}): SearchItem[] {
   return [
     ...src.tasks.map((t): SearchItem => ({ type: 'task', id: t.id, label: t.title, hint: t.category, to: '/plan' })),
     ...src.habits.map((h): SearchItem => ({ type: 'habit', id: h.id, label: h.name, to: '/habits' })),
     ...src.modules.map((m): SearchItem => ({ type: 'module', id: m.id, label: m.label, hint: m.description, to: m.path })),
-    ...(Object.keys(WIDGET_META) as WidgetType[]).map((t): SearchItem => ({ type: 'widget', id: t, label: WIDGET_META[t].title, hint: WIDGET_META[t].description, to: '/' })),
+    ...(src.widgets ?? Object.keys(WIDGET_META) as WidgetType[]).map((t): SearchItem => ({ type: 'widget', id: t, label: WIDGET_META[t].title, hint: WIDGET_META[t].description, to: `/#widget-${t}` })),
     ...src.academics.map((a): SearchItem => ({ type: 'academic', id: a.id, label: a.label, hint: a.hint, to: '/learn' })),
+    ...[
+      ['appearance', 'Appearance', 'Theme, accent, density and text scaling'],
+      ['dashboard', 'Dashboard settings', 'Manage the current dashboard layout'],
+      ['experience-presets', 'Experience presets', 'Minimal, Balanced, Academic, Analyst and RPG layouts'],
+      ['modules', 'Module visibility', 'Show or hide modules in navigation'],
+      ['notifications', 'Notifications settings', 'Notification availability'],
+      ['accessibility', 'Accessibility settings', 'Reduced motion and keyboard access'],
+      ['profile', 'Profile settings', 'Local guest profile'],
+      ['local-data', 'Local data and backups', 'Export or import a local JSON backup'],
+    ].map(([id, label, hint]): SearchItem => ({ type: 'setting', id, label, hint, to: `/settings#settings-${id}` })),
   ];
 }
 /** Pure and synchronous, so the UI can run it per keystroke without re-rendering anything else. */

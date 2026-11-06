@@ -24,5 +24,18 @@ export class AppDB extends Dexie {
       preferences: 'id',
       layouts: 'id, presetKey',
     });
+    this.version(2).stores({
+      tasks: 'id, status, dueDate, category, createdAt',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+    }).upgrade((transaction) =>
+      transaction.table('focusSessions').toCollection().modify((session: Record<string, unknown>) => {
+        session.linkedTaskId ??= null;
+        session.subjectId ??= null;
+      }),
+    );
   }
 }

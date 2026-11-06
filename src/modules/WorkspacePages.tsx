@@ -113,6 +113,7 @@ export function HabitsPage({ data }: { data: AppData }) {
 
 export function FocusPage({ data }: { data: AppData }) {
   const [duration, setDuration] = useState(25);
+  const [linkedTaskId, setLinkedTaskId] = useState('');
   const [now, setNow] = useState(Date.now());
   const active = data.activeFocus;
   useEffect(() => {
@@ -134,14 +135,18 @@ export function FocusPage({ data }: { data: AppData }) {
       <span className="focus-status">{active ? active.status === 'paused' ? 'PAUSED SESSION' : 'SESSION IN PROGRESS' : 'READY WHEN YOU ARE'}</span>
       <div className="focus-clock" aria-live="off">{display}</div>
       <p className="focus-caption">{active ? `Started ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(active.startedAt)}` : 'Choose a duration and begin a quiet work session.'}</p>
-      {!active && <label className="duration-control">Session length<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{[15, 25, 45, 60, 90].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>}
-      <div className="focus-actions">{!active ? <button className="button primary" onClick={() => run(() => data.startFocus(duration))}><Clock3 size={17} /> Start focus</button> : <>
+      {!active && <div className="focus-setup">
+        <label className="duration-control">Session length<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{[15, 25, 45, 60, 90].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
+        <label className="duration-control">Link a task<select value={linkedTaskId} onChange={(event) => setLinkedTaskId(event.target.value)}><option value="">No linked task</option>{data.tasks.filter((task) => task.status === 'open').map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
+      </div>}
+      {active?.linkedTaskId && <p className="focus-linked-task">Working on: {data.tasks.find((task) => task.id === active.linkedTaskId)?.title ?? 'Linked task not found'}</p>}
+      <div className="focus-actions">{!active ? <button className="button primary" onClick={() => run(() => data.startFocus(duration, linkedTaskId || null))}><Clock3 size={17} /> Start focus</button> : <>
         <button className="button primary" onClick={() => run(active.status === 'paused' ? data.resumeFocus : data.pauseFocus)}>{active.status === 'paused' ? 'Resume' : 'Pause'}</button>
         <button className="button secondary" onClick={() => run(data.resetFocus)}>End session</button>
       </>}</div>
       <p className="disclaimer focus-disclaimer">Time is calculated from saved timestamps and pause state. Elapsed time does not guarantee actual focus; no activity is monitored.</p>
     </div><aside className="focus-aside panel"><div className="panel-heading"><div><h2>Recent sessions</h2><p>Completed sessions stored on this device.</p></div></div>
-      {data.completedFocus.length ? <ul className="session-list">{data.completedFocus.slice(0, 6).map((session) => <li key={session.id}><span className="session-icon"><Check size={15} /></span><span><b>{Math.round(session.durationMs / 60_000)} minute session</b><small>{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(session.startedAt)}</small></span><span className="session-confirm">{session.confirmedFocus === null ? 'Not rated' : session.confirmedFocus ? 'Focused' : 'Interrupted'}</span></li>)}</ul> : <div className="widget-empty">Completed sessions will appear here. Focus is self-reported, never inferred.</div>}
+      {data.completedFocus.length ? <ul className="session-list">{data.completedFocus.slice(0, 6).map((session) => <li key={session.id}><span className="session-icon"><Check size={15} /></span><span><b>{Math.round(session.durationMs / 60_000)} minute session</b><small>{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(session.startedAt)}{session.linkedTaskId ? ` · ${data.tasks.find((task) => task.id === session.linkedTaskId)?.title ?? 'Linked task'}` : ''}</small></span><span className="session-confirm">{session.confirmedFocus === null ? 'Not rated' : session.confirmedFocus ? 'Focused' : 'Interrupted'}</span></li>)}</ul> : <div className="widget-empty">Completed sessions will appear here. Focus is self-reported, never inferred.</div>}
       <p className="accessibility-note">Elapsed time is stored; concentration is not monitored or inferred.</p>
     </aside></div>
   </section>;

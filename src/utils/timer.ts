@@ -1,8 +1,9 @@
 import type { FocusSession } from '../data/schemas';
 import { newId } from './id';
 
-export const createSession = (durationMs: number, now: number): FocusSession => ({
-  id: newId(), startedAt: now, durationMs, status: 'running', pausedAt: null, pausedTotalMs: 0, completedAt: null, confirmedFocus: null,
+export const createSession = (durationMs: number, now: number, linkedTaskId: string | null = null, subjectId: string | null = null): FocusSession => ({
+  id: newId(), startedAt: now, durationMs, status: 'running', pausedAt: null, pausedTotalMs: 0, completedAt: null,
+  confirmedFocus: null, linkedTaskId, subjectId,
 });
 
 /** Elapsed timer time, derived only from timestamps. It says nothing about actual concentration. */

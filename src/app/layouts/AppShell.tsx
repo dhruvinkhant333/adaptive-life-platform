@@ -1,13 +1,10 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTaskStore } from '../providers/services';
 import type { AppData } from '../types';
 import type { TaskInput } from '../../data/schemas';
 import { DESKTOP_NAV, MODULES, MOBILE_NAV, visibleDesktopNav } from '../../data/modules';
-import { Dashboard } from '../../modules/dashboard/Dashboard';
-import { DiscoverPage, MorePage, PreviewPage, SettingsPage } from '../../modules/OtherPages';
-import { FocusPage, HabitsPage, PlanPage } from '../../modules/WorkspacePages';
 import { Modal } from '../../components/dialogs/Modal';
 import { QuickAddDialog } from '../../features/quick-actions/QuickAddDialog';
 import { SearchDialog } from '../../features/global-search/SearchDialog';
@@ -15,6 +12,14 @@ import { SearchDialog } from '../../features/global-search/SearchDialog';
 interface AppShellProps { data: AppData; onDismissError(): void }
 
 const NAV_ICONS: Record<(typeof DESKTOP_NAV)[number]['id'], LucideIcon> = { today: CalendarDays, plan: CheckSquare, habits: Flame, focus: Timer, discover: Compass };
+const Dashboard = lazy(() => import('../../modules/dashboard/Dashboard').then((module) => ({ default: module.Dashboard })));
+const DiscoverPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.DiscoverPage })));
+const MorePage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.MorePage })));
+const PreviewPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.PreviewPage })));
+const SettingsPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.SettingsPage })));
+const FocusPage = lazy(() => import('../../modules/WorkspacePages').then((module) => ({ default: module.FocusPage })));
+const HabitsPage = lazy(() => import('../../modules/WorkspacePages').then((module) => ({ default: module.HabitsPage })));
+const PlanPage = lazy(() => import('../../modules/WorkspacePages').then((module) => ({ default: module.PlanPage })));
 
 export function AppShell({ data, onDismissError }: AppShellProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -35,6 +40,11 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
   const createTask = async (input: TaskInput) => {
     await addTask(input);
     notify('Task created successfully.');
+  };
+  const navigateTo = (path: string) => {
+    navigate(path);
+    const fragment = path.split('#')[1];
+    if (fragment) window.setTimeout(() => document.getElementById(fragment)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };
 
   useEffect(() => {
@@ -79,7 +89,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       </header>
       <main className="main-content">
         {data.error && <div className="error-banner" role="alert"><span>Local data error: {data.error}</span><button className="icon-button" aria-label="Dismiss error" onClick={onDismissError}><X size={16} /></button></div>}
-        <Routes>
+        <Suspense fallback={<div className="page-loading" role="status">Loading this workspace…</div>}><Routes>
           <Route path="/" element={<Dashboard data={data} onQuickAdd={() => setQuickAddOpen(true)} notify={notify} />} />
           <Route path="/plan" element={<PlanPage data={data} onQuickAdd={() => setQuickAddOpen(true)} notify={notify} />} />
           <Route path="/habits" element={<HabitsPage data={data} />} />
@@ -89,7 +99,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
           <Route path="/settings" element={<SettingsPage data={data} />} />
           {MODULES.filter((module) => !module.implemented).map((module) => <Route key={module.path} path={module.path} element={<PreviewPage title={module.label} description={module.description} />} />)}
           <Route path="*" element={<PreviewPage title="Page not found" description="This route is not part of the v0.2 prototype." />} />
-        </Routes>
+        </Routes></Suspense>
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">{MOBILE_NAV.map((item) => {
         const Icon = item.id === 'today' ? CalendarDays : item.id === 'plan' ? CheckSquare : item.id === 'focus' ? Timer : item.id === 'discover' ? Compass : MoreHorizontal;
@@ -97,7 +107,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       })}</nav>
     </div>
     <QuickAddDialog open={quickAddOpen} onClose={() => setQuickAddOpen(false)} onCreate={createTask} />
-    <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} tasks={tasks} habits={data.habits} hiddenModules={data.preferences.hiddenModules} onNavigate={navigate} />
+    <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} tasks={tasks} habits={data.habits} hiddenModules={data.preferences.hiddenModules} widgets={data.widgets.map((widget) => widget.type)} onNavigate={navigateTo} />
     <Modal title="Notifications" open={notificationsOpen} onClose={() => setNotificationsOpen(false)}>
       <div className="notice-card"><b>Not connected</b><p>Production notifications and reminders are not implemented. This prototype does not request notification permissions.</p></div>
     </Modal>

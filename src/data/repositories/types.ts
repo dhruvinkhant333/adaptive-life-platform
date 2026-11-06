@@ -1,4 +1,5 @@
 import type { FocusSession, Habit, HabitInput, HabitLog, Layout, Preferences, Task, TaskInput } from '../schemas';
+import type { BackupFile, ImportReport } from '../schemas/backup';
 
 /** Domain logic depends only on these interfaces, so a SQLite implementation can replace Dexie later. */
 export interface TaskRepository {
@@ -36,6 +37,11 @@ export interface LayoutRepository {
   remove(id: string): Promise<void>;
   listCustom(): Promise<Layout[]>;
 }
+export interface BackupRepository {
+  exportData(): Promise<BackupFile>;
+  previewImport(input: unknown): Promise<ImportReport>;
+  importData(input: unknown): Promise<ImportReport>;
+}
 export interface Repositories {
   tasks: TaskRepository;
   habits: HabitRepository;
@@ -43,4 +49,5 @@ export interface Repositories {
   focus: FocusSessionRepository;
   preferences: PreferenceRepository;
   layouts: LayoutRepository;
+  backup: BackupRepository;
 }

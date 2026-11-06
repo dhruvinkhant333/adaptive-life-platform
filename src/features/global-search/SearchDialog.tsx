@@ -4,6 +4,7 @@ import { visibleModules } from '../../data/modules';
 import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
 import { buildSearchItems, GROUP_LABELS, search } from '../../utils/search';
 import type { Task, Habit, ModuleId } from '../../data/schemas';
+import type { WidgetType } from '../../data/schemas';
 
 interface SearchDialogProps {
   open: boolean;
@@ -11,18 +12,19 @@ interface SearchDialogProps {
   tasks: Task[];
   habits: Habit[];
   hiddenModules: ModuleId[];
+  widgets: WidgetType[];
   onNavigate(path: string): void;
 }
 
-export function SearchDialog({ open, onClose, tasks, habits, hiddenModules, onNavigate }: SearchDialogProps) {
+export function SearchDialog({ open, onClose, tasks, habits, hiddenModules, widgets, onNavigate }: SearchDialogProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => {
-    const items = buildSearchItems({ tasks, habits, modules: visibleModules(hiddenModules), academics: SAMPLE_ACADEMICS });
+    const items = buildSearchItems({ tasks, habits, modules: visibleModules(hiddenModules), academics: SAMPLE_ACADEMICS, widgets });
     return search(items, query);
-  }, [tasks, habits, hiddenModules, query]);
+  }, [tasks, habits, hiddenModules, widgets, query]);
   const results = groups.flatMap((group) => group.items);
 
   useEffect(() => {

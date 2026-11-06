@@ -2,7 +2,15 @@ import { z } from 'zod';
 
 export const PrioritySchema = z.enum(['high', 'medium', 'low']);
 export const CategorySchema = z.enum(['academic', 'fitness', 'mind', 'work', 'personal']);
-export const DateKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+export const DateKeySchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((value) => {
+    const [year, month, day] = value.split('-').map(Number);
+    if (!year || month < 1 || month > 12) return false;
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+    return day >= 1 && day <= daysInMonth;
+  }, 'Enter a real calendar date');
 
 export const SubtaskSchema = z.object({ id: z.string(), title: z.string().min(1), done: z.boolean() });
 export const TaskSchema = z.object({
@@ -51,6 +59,8 @@ export const FocusSessionSchema = z.object({
   pausedTotalMs: z.number().min(0),
   completedAt: z.number().nullable(),
   confirmedFocus: z.boolean().nullable(),
+  linkedTaskId: z.string().nullable().default(null),
+  subjectId: z.string().nullable().default(null),
 });
 
 export const ThemeSchema = z.enum(['dark', 'light', 'system']);

@@ -4,13 +4,13 @@
 - Discover modules for academics, progress/reflection, community, progression and integrations are honest previews, not complete implementations. Academic and schedule widget content is illustrative sample data.
 - Account services, cloud sync, production notifications, AI, OS widgets and a marketplace are not implemented. Data remains in this browser’s IndexedDB.
 - This is not a complete PWA/offline installation. Although application code, fonts and icons are locally bundled and persisted records remain in IndexedDB, there is no service worker, install manifest, offline route fallback or background synchronization. A future PWA milestone should implement these and verify install/reload/offline scenarios before claiming offline readiness.
-- The current automated suite tests domain operations, persistence, search grouping, contrast, timer recovery, preset isolation and mobile destination configuration. Browser-level interaction, screen-reader, cross-browser and visual regression tests still need to be added.
+- The automated suite covers domain/repository operations, v1-to-v2 migration, date validation, backup validation/import, search, timer recovery, preset isolation and browser journeys on desktop Chromium and mobile Chromium. Screen-reader, cross-browser and visual regression tests are still needed.
 - Contrast is calculated for text on the selected accent. A full automated audit of every semantic token pair and all states should be part of the accessibility follow-up.
 
 ## Recommended next steps
 
-1. Add browser interaction tests for keyboard/modal flows, mobile navigation, responsive breakpoints, and persistence after page reload.
-2. Run an accessibility audit with assistive technology and verify contrast across dark/light themes and every accent state.
-3. Add validated full-history querying/pagination for long-lived habit logs and export/backup before expanding records.
+1. Run an accessibility audit with assistive technology and verify contrast across dark/light themes and every accent state.
+2. Expand browser checks to keyboard/modal focus behavior, tablet drawer interactions and additional responsive breakpoints.
+3. Add validated full-history querying/pagination for long-lived habit logs.
 4. Define and test the PWA asset cache/offline navigation strategy; keep cloud synchronization explicitly out of scope until conflict and privacy models exist.
 5. Add real user-configurable schedule records and academic workflows only after their domain requirements are defined.

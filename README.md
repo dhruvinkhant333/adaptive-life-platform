@@ -1,4 +1,4 @@
-# Adaptive Life Platform v0.2
+# Adaptive Life Platform v0.2.1
 
 A responsive, local-first productivity prototype built with React, TypeScript, Vite, Tailwind CSS, Zustand, Dexie/IndexedDB, Zod, React Router and Lucide.
 
@@ -27,6 +27,15 @@ npm run build
 
 `npm run build` performs a TypeScript check before creating `dist/`. `npm run preview` serves that production build locally.
 
+To run the Chromium browser journeys, install Playwright's browser once and run:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite starts its own Vite server on `127.0.0.1:4173`.
+
 ## What works in this milestone
 
 - Responsive Today dashboard with five experience presets and an editable, separately persisted widget layout for each preset.
@@ -37,6 +46,9 @@ npm run build
 - Global search with `Ctrl+K` / `Cmd+K`, grouped results, keyboard navigation and Escape dismissal.
 - Quick Add dialog, Discover module hub, More navigation and local preference controls.
 - Dark, light and system themes; accent colours; density; font scaling; reduced motion; module visibility.
+- Date-correct planned-task progress, with overdue and undated tasks reported separately.
+- Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting.
+- Focus sessions can optionally link to tasks; existing IndexedDB data migrates from schema v1 to v2.
 - Plus Jakarta Sans and Lucide assets are bundled locally. No font or icon CDN is used.
 
 ## Data and privacy
@@ -45,6 +57,11 @@ This prototype stores its records in browser IndexedDB. It has no backend, accou
 
 ## Documentation
 
+- [Step-by-step build process](./docs/BUILD_PROCESS.md)
 - [Architecture](./docs/ARCHITECTURE.md)
 - [Migration from v0.1](./docs/MIGRATION_FROM_V0.1.md)
 - [Known limitations and next steps](./docs/KNOWN_LIMITATIONS.md)
+- [Testing](./docs/testing.md)
+- [Release checklist](./docs/release-checklist.md)
+- [Contributing](./CONTRIBUTING.md)
+- [Changelog](./CHANGELOG.md)
