@@ -1,22 +1,33 @@
-import type { Habit, Task, WidgetType } from '../data/schemas';
+import type { Habit, Project, Task, WidgetType } from '../data/schemas';
 import type { ModuleInfo } from '../data/modules';
 import { WIDGET_META } from '../data/widgets';
 
-export type SearchType = 'task' | 'habit' | 'widget' | 'module' | 'academic' | 'setting';
-export interface SearchItem { type: SearchType; id: string; label: string; hint?: string; to?: string }
+export type SearchType = 'task' | 'project' | 'habit' | 'widget' | 'module' | 'academic' | 'setting';
+export interface SearchItem { type: SearchType; id: string; label: string; hint?: string; keywords?: string[]; to?: string }
 export interface SearchGroup { type: SearchType; items: SearchItem[] }
-export const GROUP_LABELS: Record<SearchType, string> = { task: 'Tasks', habit: 'Habits', widget: 'Dashboard widgets', module: 'Destinations', academic: 'Academics', setting: 'Settings' };
-const ORDER: SearchType[] = ['task', 'habit', 'module', 'widget', 'academic', 'setting'];
+export const GROUP_LABELS: Record<SearchType, string> = { task: 'Tasks', project: 'Projects', habit: 'Habits', widget: 'Dashboard widgets', module: 'Destinations', academic: 'Academics', setting: 'Settings' };
+const ORDER: SearchType[] = ['task', 'project', 'habit', 'module', 'widget', 'academic', 'setting'];
 
 export function buildSearchItems(src: {
   tasks: Task[];
+  projects?: Project[];
   habits: Habit[];
   modules: ModuleInfo[];
   academics: { id: string; label: string; hint?: string }[];
   widgets?: WidgetType[];
 }): SearchItem[] {
   return [
-    ...src.tasks.map((t): SearchItem => ({ type: 'task', id: t.id, label: t.title, hint: t.category, to: '/plan' })),
+    ...src.tasks.map((t): SearchItem => {
+      const project = src.projects?.find((item) => item.id === t.projectId);
+      return {
+        type: 'task', id: t.id, label: t.title, hint: project ? `${project.name} · ${t.category}` : t.category,
+        keywords: [t.description, ...t.tags], to: `/plan/task/${encodeURIComponent(t.id)}`,
+      };
+    }),
+    ...(src.projects ?? []).map((project): SearchItem => ({
+      type: 'project', id: project.id, label: project.name, hint: project.status === 'archived' ? 'Archived project' : 'Project',
+      keywords: [project.description], to: `/plan/projects/${encodeURIComponent(project.id)}`,
+    })),
     ...src.habits.map((h): SearchItem => ({ type: 'habit', id: h.id, label: h.name, to: '/habits' })),
     ...src.modules.map((m): SearchItem => ({ type: 'module', id: m.id, label: m.label, hint: m.description, to: m.path })),
     ...(src.widgets ?? Object.keys(WIDGET_META) as WidgetType[]).map((t): SearchItem => ({ type: 'widget', id: t, label: WIDGET_META[t].title, hint: WIDGET_META[t].description, to: `/#widget-${t}` })),
@@ -37,7 +48,13 @@ export function buildSearchItems(src: {
 export function search(items: SearchItem[], query: string, perGroup = 5): SearchGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const rank = (i: SearchItem) => (i.label.toLowerCase().startsWith(q) ? 0 : i.label.toLowerCase().includes(q) ? 1 : i.hint?.toLowerCase().includes(q) ? 2 : 3);
+  const rank = (i: SearchItem) => {
+    if (i.label.toLowerCase().startsWith(q)) return 0;
+    if (i.label.toLowerCase().includes(q)) return 1;
+    if (i.hint?.toLowerCase().includes(q)) return 2;
+    if (i.keywords?.some((keyword) => keyword.toLowerCase().includes(q))) return 2;
+    return 3;
+  };
   return ORDER.map((type) => ({
     type,
     items: items.filter((i) => i.type === type && rank(i) < 3).sort((a, b) => rank(a) - rank(b)).slice(0, perGroup),

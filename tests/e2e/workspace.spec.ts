@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 test('create and complete a task, add and check in a habit, recover paused focus, and persist customization', async ({ page }) => {
   await page.getByRole('button', { name: 'Quick Add task' }).click();
   await page.getByLabel('Task title').fill('Review chapter');
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue('');
   const date = await page.evaluate(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -76,4 +77,398 @@ test('search stays usable as results update and appearance persists after reload
   await expect(page.getByRole('status')).toContainText('Preference saved on this device.');
   await page.reload();
   await expect(page.getByLabel('Theme')).toHaveValue('light');
+});
+
+test('projects create tasks, derive progress, and support task reassignment', async ({ page }) => {
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Writing project');
+  await page.getByLabel('Description Optional').fill('A personal project description');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: /Writing project/ }).click();
+  await expect(page.getByRole('heading', { name: 'Writing project' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  await page.getByLabel('Task title').fill('Draft outline');
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue(/.+/);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByText('Draft outline')).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Writing project progress' })).toHaveAttribute('aria-valuenow', '0');
+  await page.getByRole('button', { name: 'Complete Draft outline' }).click();
+  await expect(page.getByRole('progressbar', { name: 'Writing project progress' })).toHaveAttribute('aria-valuenow', '100');
+  await page.getByLabel('Show completed').check();
+  await page.getByRole('button', { name: 'Edit Draft outline' }).click();
+  await page.getByRole('dialog', { name: 'Edit task' }).getByLabel('Project', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('progressbar', { name: 'Writing project progress' })).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.getByText('No tasks here yet')).toBeVisible();
+  await page.getByRole('link', { name: 'All projects' }).click();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Learning project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: 'Plan' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Your tasks' })).toBeVisible();
+  await page.getByLabel('Show completed').check();
+  await page.getByRole('button', { name: 'Edit Draft outline' }).click();
+  await page.getByRole('dialog', { name: 'Edit task' }).getByLabel('Project', { exact: true }).selectOption({ label: 'Learning project' });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('link', { name: /Learning project/ }).click();
+  await expect(page.getByRole('heading', { name: 'Learning project' })).toBeVisible();
+  await page.getByLabel('Show completed').check();
+  await expect(page.getByText('Draft outline')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Your tasks' })).toBeVisible();
+});
+
+test('project edits validate accessibly and persist after reload', async ({ page }) => {
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Original project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('link', { name: /Original project/ }).click();
+  await page.getByRole('button', { name: 'Edit project' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Edit project' });
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole('button', { name: 'Edit project' }).click();
+  const name = dialog.getByLabel('Project name');
+  await name.fill('   ');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Project name is required');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAttribute('aria-describedby', 'project-form-error');
+
+  await name.fill('Updated project');
+  await dialog.getByLabel('Description Optional').fill('Updated project description');
+  await dialog.getByLabel('Project color').fill('#FF5733');
+  await dialog.getByRole('button', { name: 'Save changes' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Updated project' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Updated project' })).toBeVisible();
+  await expect(page.getByText('Updated project description')).toBeVisible();
+  await expect(page.locator('.project-mark.large')).toHaveCSS('background-color', 'rgb(255, 87, 51)');
+});
+
+test('top-bar Quick Add inside a project preselects and assigns that project', async ({ page }) => {
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Top-bar project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: /Top-bar project/ }).click();
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+
+  const projectSelect = page.getByRole('dialog', { name: 'Quick Add task' }).getByLabel('Project', { exact: true });
+  const projectOptionValue = await projectSelect.locator('option').filter({ hasText: 'Top-bar project' }).getAttribute('value');
+  await expect(projectSelect).toHaveValue(projectOptionValue ?? '');
+  await page.getByLabel('Task title').fill('Top-bar task');
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByText('Top-bar task')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Top-bar project/ })).toBeVisible();
+});
+
+test('global tasks remain optional, completed tasks are reviewable, and deletion can be undone', async ({ page }) => {
+  await page.goto('/plan');
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue('');
+  await page.getByLabel('Task title').fill('Unassigned task');
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByRole('button', { name: 'Complete Unassigned task' })).toBeVisible();
+  await page.getByRole('button', { name: 'Complete Unassigned task' }).click();
+  await page.getByLabel('Show completed').check();
+  await expect(page.getByRole('button', { name: 'Reopen Unassigned task' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Delete Unassigned task' }).click();
+  await page.getByRole('dialog', { name: 'Delete task?' }).getByRole('button', { name: 'Delete task' }).click();
+  await page.getByRole('button', { name: 'Undo delete' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen Unassigned task' })).toBeVisible();
+});
+
+test('desktop and tablet navigation provide access to Projects', async ({ page }) => {
+  const sidebar = page.getByRole('complementary', { name: 'Main navigation' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/plan/projects');
+  await expect(sidebar.getByRole('link', { name: 'Projects' })).toBeVisible();
+  await sidebar.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.getByRole('button', { name: 'Expand navigation rail' }).click();
+  await expect(sidebar.getByRole('link', { name: 'Projects' })).toBeVisible();
+  await sidebar.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+});
+
+test('archiving and restoring a project preserves its task history', async ({ page }) => {
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Long-term project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: /Long-term project/ }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  await page.getByLabel('Task title').fill('Historical project task');
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await page.getByRole('button', { name: 'Complete Historical project task' }).click();
+  await page.getByLabel('Show completed').check();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await page.getByRole('button', { name: 'Archive project', exact: true }).click();
+  await expect(page.getByText('ARCHIVED PROJECT', { exact: true })).toBeVisible();
+  await expect(page.getByText('Historical project task')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore project' }).click();
+  await expect(page.getByText('ACTIVE PROJECT', { exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Long-term project progress' })).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+  await expect(page.getByText('Historical project task')).toBeVisible();
+});
+
+test('mobile Plan navigation provides access to project creation and project tasks', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/plan');
+  const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+  await expect(nav.getByRole('link')).toHaveText(['Today', 'Plan', 'Focus', 'Discover', 'More']);
+  await page.locator('.page-heading').getByRole('link', { name: 'Projects', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expect(page.getByRole('dialog', { name: 'Create project' })).toBeVisible();
+  await page.getByLabel('Project name').fill('Mobile project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: /Mobile project/ }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  await page.getByLabel('Task title').fill('Mobile task');
+  await expect(page.getByLabel('Project', { exact: true })).toHaveValue(/.+/);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByText('Mobile task')).toBeVisible();
+  await expect(nav.getByRole('link')).toHaveCount(5);
+});
+
+test('capture an Inbox task, organize it into a project, and see it on Today', async ({ page }) => {
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Everyday project');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Create project' })).not.toBeVisible();
+
+  await page.goto('/plan/inbox');
+  await page.getByLabel('Quick capture').fill('Plan a review session');
+  await page.getByRole('button', { name: 'Capture' }).click();
+  await expect(page.getByText('Captured in Inbox. Organize it whenever you’re ready.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Plan a review session' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit task' });
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  await editor.getByLabel('Priority').selectOption('high');
+  await editor.getByLabel('Category').selectOption('academic');
+  await editor.getByLabel('Start date').fill(today);
+  await editor.getByLabel('Due date').fill(today);
+  await editor.getByLabel('Project', { exact: true }).selectOption({ label: 'Everyday project' });
+  await editor.getByLabel('Description').fill('Review the key notes');
+  await editor.getByLabel('Tags Optional · comma separated').fill('study, review');
+  await editor.getByRole('button', { name: 'Add subtask' }).click();
+  await editor.getByLabel('Subtask title').fill('Gather notes');
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Plan a review session')).toBeVisible();
+  await page.getByRole('button', { name: 'Add to plan' }).click();
+  await expect(page.getByRole('status')).toContainText('Task added to your plan.');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Plan a review session' })).toBeVisible();
+});
+
+test('Upcoming shows future work and overdue tasks can be rescheduled', async ({ page }) => {
+  const dates = await page.evaluate(() => {
+    const format = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const future = new Date();
+    future.setDate(future.getDate() + 3);
+    const rescheduled = new Date();
+    rescheduled.setDate(rescheduled.getDate() + 1);
+    return { yesterday: format(yesterday), future: format(future), rescheduled: format(rescheduled) };
+  });
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  await page.getByLabel('Task title').fill('Reschedule this responsibility');
+  await page.getByLabel('Due date Optional').fill(dates.yesterday);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByRole('status')).toContainText('Task created successfully.');
+  await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  await page.getByLabel('Task title').fill('Future responsibility');
+  await page.getByLabel('Due date Optional').fill(dates.future);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByRole('status')).toContainText('Task created successfully.');
+  await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+
+  await page.goto('/plan/upcoming');
+  await expect(page.getByText('Future responsibility')).toBeVisible();
+  await expect(page.getByText('This week')).toBeVisible();
+  await page.goto('/plan/overdue');
+  await expect(page.getByText('Reschedule this responsibility')).toBeVisible();
+  await expect(page.getByText('1 day late')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Reschedule this responsibility' }).click();
+  await page.getByRole('dialog', { name: 'Edit task' }).getByLabel('Due date').fill(dates.rescheduled);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('No tasks here yet')).toBeVisible();
+});
+
+test('task filters and sorting combine, and search opens task details and project pages', async ({ page }) => {
+  await page.goto('/plan');
+  const addTask = async (title: string, priority: string) => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    await page.getByLabel('Task title').fill(title);
+    await page.getByRole('dialog', { name: 'Quick Add task' }).getByLabel('Priority').selectOption(priority);
+    await page.getByRole('button', { name: 'Create task' }).click();
+    await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+  };
+  await addTask('Filter Zebra', 'high');
+  await addTask('Filter Alpha', 'low');
+  await page.getByLabel('Sort tasks').selectOption('title');
+  const listTitles = page.locator('.full-task-list > li strong');
+  await expect(listTitles).toHaveText(['Filter Alpha', 'Filter Zebra']);
+  await page.getByText('Filters', { exact: true }).click();
+  await expect(page.getByLabel('Filter by priority')).toBeVisible();
+  await page.getByLabel('Filter by priority').selectOption('high');
+  await expect(listTitles).toHaveText(['Filter Zebra']);
+  await page.locator('.task-filter-grid').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(listTitles).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Edit Filter Zebra' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit task' });
+  await editor.getByLabel('Description').fill('Searchable detail phrase');
+  await editor.getByLabel('Tags Optional · comma separated').fill('distinctive tag');
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search your workspace' }).fill('searchable detail');
+  await page.getByRole('option', { name: /Filter Zebra/ }).click();
+  await expect(page).toHaveURL(/\/plan\/task\/.+/);
+  await expect(page.getByRole('dialog', { name: 'Edit task' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.goto('/plan/projects');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Searchable project destination');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search your workspace' }).fill('Searchable project destination');
+  await page.getByRole('option', { name: /Searchable project destination/ }).click();
+  await expect(page).toHaveURL(/\/plan\/projects\/.+/);
+  await expect(page.getByRole('heading', { name: 'Searchable project destination' })).toBeVisible();
+});
+
+test('Show completed preferences persist independently for each planning context', async ({ page }) => {
+  const dates = await page.evaluate(() => {
+    const format = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const future = new Date();
+    future.setDate(future.getDate() + 3);
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return { today: format(today), future: format(future), yesterday: format(yesterday) };
+  });
+  const createTask = async (title: string, dueDate: string) => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    await page.getByLabel('Task title').fill(title);
+    await page.getByLabel('Due date Optional').fill(dueDate);
+    await page.getByRole('button', { name: 'Create task' }).click();
+    await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+  };
+  const planningView = page.getByRole('navigation', { name: 'Planning views' });
+
+  await createTask('Completed future task', dates.future);
+  await createTask('Completed today task', dates.today);
+  await page.goto('/plan');
+  await planningView.getByRole('link', { name: 'All tasks' }).click();
+  const completedPreference = page.getByLabel('Show completed');
+  await expect(completedPreference).not.toBeChecked();
+  await page.getByRole('button', { name: 'Complete Completed future task' }).click();
+  await page.getByRole('button', { name: 'Complete Completed today task' }).click();
+  await expect(page.getByText('Completed future task')).not.toBeVisible();
+  await completedPreference.click();
+  await expect(completedPreference).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Reopen Completed future task' })).toBeVisible();
+
+  await page.goto('/');
+  const todayPreference = page.getByLabel('Show completed');
+  await expect(todayPreference).not.toBeChecked();
+  await todayPreference.click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed today task' })).toBeVisible();
+  await page.goto('/plan');
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+  await page.goto('/');
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+
+  await page.goto('/plan');
+  await planningView.getByRole('link', { name: 'Inbox' }).click();
+  const inboxPreference = page.getByLabel('Show completed');
+  await expect(inboxPreference).not.toBeChecked();
+  await expect(page.getByText('Completed future task')).not.toBeVisible();
+  await page.getByLabel('Quick capture').fill('Completed Inbox task');
+  await page.getByRole('button', { name: 'Capture' }).click();
+  await page.getByRole('button', { name: 'Complete Completed Inbox task' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed Inbox task' })).not.toBeVisible();
+  await inboxPreference.click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed Inbox task' })).toBeVisible();
+
+  await planningView.getByRole('link', { name: 'All tasks' }).click();
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Reopen Completed future task' })).toBeVisible();
+  await planningView.getByRole('link', { name: 'Upcoming' }).click();
+  const upcomingPreference = page.getByLabel('Show completed');
+  await expect(upcomingPreference).not.toBeChecked();
+  await upcomingPreference.click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed future task' })).toBeVisible();
+
+  await planningView.getByRole('link', { name: 'All tasks' }).click();
+  await createTask('Completed overdue task', dates.yesterday);
+  await page.getByRole('button', { name: 'Complete Completed overdue task' }).click();
+  await planningView.getByRole('link', { name: 'Overdue' }).click();
+  const overduePreference = page.getByLabel('Show completed');
+  await expect(overduePreference).not.toBeChecked();
+  await overduePreference.click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed overdue task' })).toBeVisible();
+
+  await planningView.getByRole('link', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Preference project A');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Create project' })).not.toBeVisible();
+  await page.getByRole('link', { name: /Preference project A/ }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  await page.getByLabel('Task title').fill('Completed project A task');
+  await page.getByLabel('Due date Optional').fill(dates.future);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Complete Completed project A task' }).click();
+  const projectAPreference = page.getByLabel('Show completed');
+  await expect(projectAPreference).not.toBeChecked();
+  await projectAPreference.click();
+  await expect(page.getByRole('button', { name: 'Reopen Completed project A task' })).toBeVisible();
+  await page.getByRole('link', { name: 'All projects' }).click();
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Preference project B');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await page.getByRole('link', { name: /Preference project B/ }).click();
+  await page.getByRole('button', { name: 'Add task', exact: true }).click();
+  await page.getByLabel('Task title').fill('Completed project B task');
+  await page.getByLabel('Due date Optional').fill(dates.future);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quick Add task' })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Complete Completed project B task' }).click();
+  const projectBPreference = page.getByLabel('Show completed');
+  await expect(projectBPreference).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Reopen Completed project B task' })).not.toBeVisible();
+  await page.getByRole('link', { name: 'All projects' }).click();
+  await page.getByRole('link', { name: /Preference project A/ }).click();
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Reopen Completed project A task' })).toBeVisible();
+  await page.getByRole('link', { name: 'All projects' }).click();
+  await page.getByRole('link', { name: /Preference project B/ }).click();
+  await expect(page.getByLabel('Show completed')).not.toBeChecked();
+  await page.getByRole('link', { name: 'All projects' }).click();
+  await page.getByRole('link', { name: /Preference project A/ }).click();
+  await page.reload();
+  await expect(page.getByLabel('Show completed')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Reopen Completed project A task' })).toBeVisible();
 });

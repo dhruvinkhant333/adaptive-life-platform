@@ -8,8 +8,8 @@ import { dailyTaskProgress } from '../utils/dailyProgress';
 import { createSession } from '../utils/timer';
 
 const task = (id: string, dueDate: string | null, status: Task['status'], completedAt: number | null = null): Task => ({
-  id, title: id, priority: 'medium', category: 'personal', dueDate, status, completedAt,
-  subtasks: [], createdAt: 1, updatedAt: 1,
+  id, title: id, planningStatus: 'planned', priority: 'medium', category: 'personal', dueDate, status, completedAt,
+  subtasks: [], createdAt: 1, updatedAt: 1, projectId: null, startDate: null, description: '', tags: [],
 });
 
 describe('date validation', () => {
@@ -78,9 +78,9 @@ describe('local JSON backup', () => {
     const sourceTask = await source.tasks.create({ title: 'Backup task' });
     const habit = await source.habits.create({ name: 'Walk' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
-    await source.preferences.save({ theme: 'light', preset: 'academic' });
+    await source.preferences.save({ theme: 'light', preset: 'academic', showCompletedTasks: true, showCompletedByContext: { allTasks: true } });
     const backup = await source.backup.exportData();
-    expect(BackupFileSchema.parse(backup)).toMatchObject({ format: 'adaptive-life-platform-backup', version: 1 });
+    expect(BackupFileSchema.parse(backup)).toMatchObject({ format: 'adaptive-life-platform-backup', version: 5 });
     expect(backup.data.tasks[0].title).toBe('Backup task');
 
     const target = createRepositories(new AppDB(`backup-target-${Math.random()}`));
@@ -89,6 +89,7 @@ describe('local JSON backup', () => {
     expect(preview.added).toMatchObject({ tasks: 1, habits: 1, habitLogs: 1, preferences: 1 });
     const first = await target.backup.importData(backup);
     expect(first.added.tasks).toBe(1);
+    expect(await target.preferences.get()).toMatchObject({ showCompletedTasks: true, showCompletedByContext: { allTasks: true } });
     await target.tasks.update(sourceTask.id, { title: 'Do not replace' });
     const second = await target.backup.importData(backup);
     expect(second.skippedDuplicates.tasks).toBe(1);

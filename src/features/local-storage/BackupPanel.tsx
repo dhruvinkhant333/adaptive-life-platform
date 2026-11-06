@@ -8,6 +8,7 @@ import { repos } from '../../app/providers/services';
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RECORD_LABELS: Record<keyof BackupCounts, string> = {
   tasks: 'Tasks',
+  projects: 'Projects',
   habits: 'Habits',
   habitLogs: 'Habit logs',
   focusSessions: 'Focus sessions',
@@ -94,7 +95,7 @@ export function BackupPanel({ data }: { data: AppData }) {
     {message && <p className="inline-notice" role="status">{message}</p>}
     <Modal title="Export local backup?" open={confirmExport} onClose={() => setConfirmExport(false)}>
       <div className="form-stack">
-        <p>The app will download a JSON file containing tasks, habits and history, focus sessions, preferences and dashboard layouts. The file stays on your device unless you choose to move it.</p>
+        <p>The app will download a JSON file containing projects; tasks and subtasks with descriptions, dates and tags; habits and habit history; focus sessions; preferences; and dashboard layouts. The file stays on your device unless you choose to move it.</p>
         <div className="dialog-actions"><button className="button secondary" type="button" onClick={() => setConfirmExport(false)}>Cancel</button><button className="button primary" type="button" disabled={busy} onClick={() => void exportBackup()}>{busy ? 'Preparing…' : 'Download backup'}</button></div>
       </div>
     </Modal>

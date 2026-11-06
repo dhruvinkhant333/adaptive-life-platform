@@ -1,75 +1,20 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Check, Circle, Clock3, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useTaskStore } from '../app/providers/services';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Circle, Clock3, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { AppData } from '../app/types';
-import { Modal } from '../components/dialogs/Modal';
-import type { Task } from '../data/schemas';
+import { TaskWorkspaceList } from './TaskWorkspaceList';
+import { PlanningNavigation } from './PlanningPages';
+import { useTaskStore } from '../app/providers/services';
 import { addDays, toDateKey, weekStartKey } from '../utils/dates';
 import { remainingMs } from '../utils/timer';
 
 export function PlanPage({ data, onQuickAdd, notify }: { data: AppData; onQuickAdd(): void; notify(message: string): void }) {
-  const [editing, setEditing] = useState<Task | null>(null);
-  const [deleting, setDeleting] = useState<Task | null>(null);
-  const [showDone, setShowDone] = useState(false);
   const tasks = useTaskStore((state) => state.tasks);
-  const toggle = useTaskStore((state) => state.toggle);
-  const toggleSubtask = useTaskStore((state) => state.toggleSubtask);
-  const remove = useTaskStore((state) => state.remove);
-  const undoRemove = useTaskStore((state) => state.undoRemove);
-  const lastRemoved = useTaskStore((state) => state.lastRemoved);
-  const visible = useMemo(() => tasks.filter((task) => showDone || task.status === 'open'), [tasks, showDone]);
-  const done = useMemo(() => tasks.filter((task) => task.status === 'done').length, [tasks]);
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Your tasks</h1><p className="subheading">Keep the next useful step clear and manageable.</p></div><button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add task</button></div>
-    <div className="panel task-panel">
-      <div className="panel-toolbar"><div><b>{tasks.length - done} open</b><span> · {done} completed</span></div><label className="check-label"><input type="checkbox" checked={showDone} onChange={(event) => setShowDone(event.target.checked)} /> Show completed</label></div>
-      {visible.length ? <ul className="full-task-list">{visible.map((task) => <li key={task.id} className={task.status === 'done' ? 'task-done' : ''}>
-        <button className={`check-control large ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => void toggle(task.id).catch((e) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}>{task.status === 'done' && <Check size={14} />}</button>
-        <div className="full-task-main"><strong>{task.title}</strong><div className="task-meta"><span className={`category-tag ${task.category}`}>{task.category}</span><span className={`priority-label ${task.priority}`}>{task.priority} priority</span>{task.dueDate && <span>Due {task.dueDate}</span>}</div>
-          {!!task.subtasks.length && <div className="subtask-list">{task.subtasks.map((subtask) => <label key={subtask.id}><input type="checkbox" checked={subtask.done} onChange={() => void toggleSubtask(task.id, subtask.id).catch((e) => data.showError(e instanceof Error ? e.message : 'Subtask update failed.'))} /><span className={subtask.done ? 'subtask-done' : ''}>{subtask.title}</span></label>)}</div>}
-        </div>
-        <div className="task-actions"><button className="icon-button" aria-label={`Edit ${task.title}`} onClick={() => setEditing(task)}><Pencil size={16} /></button><button className="icon-button danger-hover" aria-label={`Delete ${task.title}`} onClick={() => setDeleting(task)}><Trash2 size={16} /></button></div>
-      </li>)}</ul> : <div className="empty-state compact-empty"><div className="empty-icon"><Check /></div><h2>{tasks.length ? 'Nothing left to do here' : 'Your task list starts here'}</h2><p>{tasks.length ? 'Completed tasks are hidden. Show them to review your work.' : 'Add a task when you are ready; you can choose its priority and due date.'}</p>{!tasks.length && <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add your first task</button>}</div>}
-      {lastRemoved && <div className="undo-row"><span role="status">“{lastRemoved.title}” was deleted.</span><button className="text-button" onClick={() => void undoRemove().then(() => notify('Task restored.')).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be restored.'))}><RotateCcw size={14} /> Undo delete</button></div>}
-    </div>
-    <TaskEditDialog task={editing} onClose={() => setEditing(null)} />
-    <Modal title="Delete task?" open={!!deleting} onClose={() => setDeleting(null)}>
-      <div className="form-stack"><p>This will remove <b>{deleting?.title}</b> from this device. You can undo the deletion afterward.</p><div className="dialog-actions">
-        <button className="button secondary" onClick={() => setDeleting(null)}>Cancel</button><button className="button danger" onClick={() => {
-          if (!deleting) return;
-          void remove(deleting.id).then(() => { setDeleting(null); notify('Task deleted. You can undo this action.'); }).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be deleted.'));
-        }}>Delete task</button>
-      </div></div>
-    </Modal>
+    <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Your tasks</h1><p className="subheading">Keep the next useful step clear and manageable.</p></div><div className="heading-actions"><Link className="button secondary" to="/plan/projects">Projects</Link><button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add task</button></div></div>
+    <PlanningNavigation />
+    <TaskWorkspaceList tasks={tasks} projects={data.projects} data={data} notify={notify} completedContext="allTasks" onQuickAdd={onQuickAdd} />
   </section>;
-}
-
-function TaskEditDialog({ task, onClose }: { task: Task | null; onClose(): void }) {
-  const edit = useTaskStore((state) => state.edit);
-  const [title, setTitle] = useState('');
-  const [priority, setPriority] = useState<Task['priority']>('medium');
-  const [category, setCategory] = useState<Task['category']>('personal');
-  const [dueDate, setDueDate] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (task) { setTitle(task.title); setPriority(task.priority); setCategory(task.category); setDueDate(task.dueDate ?? ''); setError(''); }
-  }, [task]);
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!task || !title.trim()) { setError('A task title is required.'); return; }
-    try { await edit(task.id, { title: title.trim(), priority, category, dueDate: dueDate || null }); onClose(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Task could not be updated.'); }
-  };
-  return <Modal title="Edit task" open={!!task} onClose={onClose}>
-    <form className="form-stack" onSubmit={(event) => void save(event)}>
-      <label>Task title<input autoFocus maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-      <div className="form-row"><label>Priority<select value={priority} onChange={(event) => setPriority(event.target.value as Task['priority'])}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-        <label>Category<select value={category} onChange={(event) => setCategory(event.target.value as Task['category'])}><option value="academic">Academic</option><option value="work">Work</option><option value="fitness">Fitness</option><option value="mind">Mind</option><option value="personal">Personal</option></select></label></div>
-      <label>Due date<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">Save changes</button></div>
-    </form>
-  </Modal>;
 }
 
 export function HabitsPage({ data }: { data: AppData }) {

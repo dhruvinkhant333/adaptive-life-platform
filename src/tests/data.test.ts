@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AppDB } from '../data/db';
 import { createRepositories } from '../data/repositories/dexie';
+import { PreferencesSchema } from '../data/schemas';
 import { createTaskStore } from '../stores/taskStore';
 import { currentStreak, weeklyProgress } from '../utils/habits';
+import { setShowCompletedForContext, showCompletedForContext } from '../utils/planning';
 
 let n = 0;
 const fresh = () => { const name = `t-${++n}-${Math.random()}`; const db = new AppDB(name); return { name, db, repos: createRepositories(db) }; };
@@ -52,13 +54,48 @@ describe('habits', () => {
 });
 
 describe('persistence across reload', () => {
+  it('persists independent completed visibility contexts across reload', async () => {
+    const { name, db, repos } = fresh();
+    const defaults = await repos.preferences.get();
+    expect(defaults).toMatchObject({ showCompletedTasks: false, showCompletedByContext: {} });
+    const changed = await repos.preferences.save({
+      showCompletedByContext: setShowCompletedForContext(defaults, 'allTasks', true),
+    });
+    expect(showCompletedForContext(changed, 'allTasks')).toBe(true);
+    expect(showCompletedForContext(changed, 'project:one')).toBe(false);
+    db.close();
+
+    const again = createRepositories(new AppDB(name));
+    const reloaded = await again.preferences.get();
+    expect(showCompletedForContext(reloaded, 'allTasks')).toBe(true);
+    expect(showCompletedForContext(reloaded, 'project:one')).toBe(false);
+    expect(await again.preferences.save({ showCompletedByContext: setShowCompletedForContext(reloaded, 'project:one', true) }))
+      .toMatchObject({ showCompletedByContext: { allTasks: true, 'project:one': true } });
+  });
+
+  it('uses the legacy boolean when a stored preference has no context overrides', async () => {
+    const oldPreferences = {
+      id: 'prefs' as const, theme: 'dark' as const, accent: '#3B82F6', density: 'comfortable' as const,
+      fontScale: 1, reducedMotion: false, hiddenModules: [], preset: 'balanced' as const, showCompletedTasks: true,
+    };
+    const parsed = PreferencesSchema.parse(oldPreferences);
+    expect(parsed.showCompletedByContext).toEqual({});
+    expect(showCompletedForContext(parsed, 'allTasks')).toBe(true);
+    expect(showCompletedForContext(parsed, 'project:one')).toBe(true);
+    const projectOff = PreferencesSchema.parse({
+      ...parsed, showCompletedByContext: setShowCompletedForContext(parsed, 'project:one', false),
+    });
+    expect(showCompletedForContext(projectOff, 'allTasks')).toBe(true);
+    expect(showCompletedForContext(projectOff, 'project:one')).toBe(false);
+  });
+
   it('keeps tasks and theme after the database is closed and reopened', async () => {
     const { name, db, repos } = fresh();
     await repos.tasks.create({ title: 'Survive reload' });
-    await repos.preferences.save({ theme: 'light', accent: '#22C55E' });
+    await repos.preferences.save({ theme: 'light', accent: '#22C55E', showCompletedTasks: true });
     db.close();
     const again = createRepositories(new AppDB(name));
     expect((await again.tasks.list()).map((t) => t.title)).toEqual(['Survive reload']);
-    expect(await again.preferences.get()).toMatchObject({ theme: 'light', accent: '#22C55E', preset: 'balanced' });
+    expect(await again.preferences.get()).toMatchObject({ theme: 'light', accent: '#22C55E', preset: 'balanced', showCompletedTasks: true });
   });
 });

@@ -1,6 +1,6 @@
-# Adaptive Life Platform v0.2.1
+# Adaptive Life Platform v0.3 development
 
-A responsive, local-first productivity prototype built with React, TypeScript, Vite, Tailwind CSS, Zustand, Dexie/IndexedDB, Zod, React Router and Lucide.
+A responsive, local-first life-management prototype built with React, TypeScript, Vite, Tailwind CSS, Zustand, Dexie/IndexedDB, Zod, React Router and Lucide.
 
 ## Requirements
 
@@ -41,14 +41,16 @@ The browser suite starts its own Vite server on `127.0.0.1:4173`.
 - Responsive Today dashboard with five experience presets and an editable, separately persisted widget layout for each preset.
 - Personal dashboard layouts; add, remove, reorder, resize and reset widgets.
 - Task create, complete/reopen, edit, subtask check-off, delete and undo; task records are stored in IndexedDB.
+- Explicit Inbox capture, organization into the plan, and date-based Today, Upcoming, Overdue and weekly agenda views.
+- Combined task filters and sorting, including project, priority, category, tags, status, planning state and due-date range.
 - Habit creation and daily check-ins with weekly targets and dated, reversible completion history.
 - Timestamp-based focus timer with pause/resume/reset, recovery after reload and completed session history. Timer elapsed time does not claim that a person concentrated.
 - Global search with `Ctrl+K` / `Cmd+K`, grouped results, keyboard navigation and Escape dismissal.
 - Quick Add dialog, Discover module hub, More navigation and local preference controls.
 - Dark, light and system themes; accent colours; density; font scaling; reduced motion; module visibility.
-- Date-correct planned-task progress, with overdue and undated tasks reported separately.
-- Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting.
-- Focus sessions can optionally link to tasks; existing IndexedDB data migrates from schema v1 to v2.
+- Date-correct planning progress, including start-date scheduling, overdue and undated tasks.
+- Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting; backup versions 1 and 2 remain importable.
+- Focus sessions can optionally link to tasks; existing IndexedDB data migrates through schema version 5 without changing task IDs.
 - Plus Jakarta Sans and Lucide assets are bundled locally. No font or icon CDN is used.
 
 ## Data and privacy

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const PrioritySchema = z.enum(['high', 'medium', 'low']);
 export const CategorySchema = z.enum(['academic', 'fitness', 'mind', 'work', 'personal']);
+export const PlanningStatusSchema = z.enum(['inbox', 'planned']);
 export const DateKeySchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
   .refine((value) => {
@@ -13,7 +14,7 @@ export const DateKeySchema = z.string()
   }, 'Enter a real calendar date');
 
 export const SubtaskSchema = z.object({ id: z.string(), title: z.string().min(1), done: z.boolean() });
-export const TaskSchema = z.object({
+export const TaskV1Schema = z.object({
   id: z.string(),
   title: z.string().trim().min(1, 'Title is required').max(200),
   priority: PrioritySchema,
@@ -25,13 +26,53 @@ export const TaskSchema = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
 });
+export const TaskTagsSchema = z.array(z.string().trim().min(1).max(40)).max(30).transform((tags) => {
+  const normalized = tags.map((tag) => tag.toLocaleLowerCase('en-US').replace(/\s+/g, ' '));
+  return [...new Set(normalized)];
+});
+export const TaskSchema = TaskV1Schema.extend({
+  planningStatus: PlanningStatusSchema.default('planned'),
+  projectId: z.string().trim().min(1).nullable().default(null),
+  startDate: DateKeySchema.nullable().default(null),
+  description: z.string().trim().max(5000).default(''),
+  tags: TaskTagsSchema.default([]),
+});
 export const TaskInputSchema = z.object({
   title: TaskSchema.shape.title,
+  planningStatus: PlanningStatusSchema.default('planned'),
   priority: PrioritySchema.default('medium'),
   category: CategorySchema.default('personal'),
   dueDate: DateKeySchema.nullable().default(null),
+  projectId: TaskSchema.shape.projectId,
+  startDate: TaskSchema.shape.startDate,
+  description: TaskSchema.shape.description,
+  tags: TaskTagsSchema.default([]),
   subtasks: z.array(z.string().trim().min(1)).default([]),
 });
+
+export const ProjectSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1, 'Project name is required').max(100),
+  description: z.string().trim().max(2000),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color'),
+  status: z.enum(['active', 'archived']),
+  createdAt: z.number().nonnegative(),
+  updatedAt: z.number().nonnegative(),
+  archivedAt: z.number().nonnegative().nullable(),
+}).refine((project) => (project.status === 'archived') === (project.archivedAt !== null), {
+  message: 'Archived projects must have an archive timestamp; active projects must not',
+  path: ['archivedAt'],
+});
+export const ProjectInputSchema = z.object({
+  name: ProjectSchema.shape.name,
+  description: ProjectSchema.shape.description.default(''),
+  color: ProjectSchema.shape.color.default('#3B82F6'),
+});
+export const ProjectUpdateSchema = z.object({
+  name: ProjectSchema.shape.name.optional(),
+  description: ProjectSchema.shape.description.optional(),
+  color: ProjectSchema.shape.color.optional(),
+}).refine((patch) => Object.keys(patch).length > 0, 'At least one project field is required');
 
 export const HabitSchema = z.object({
   id: z.string(),
@@ -75,6 +116,8 @@ export const PreferencesSchema = z.object({
   reducedMotion: z.boolean(),
   hiddenModules: z.array(ModuleIdSchema),
   preset: PresetKeySchema,
+  showCompletedTasks: z.boolean().default(false),
+  showCompletedByContext: z.record(z.string(), z.boolean()).default({}),
 });
 
 export const WidgetTypeSchema = z.enum(['welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests']);
@@ -94,7 +137,12 @@ export const LayoutSchema = z.object({
 });
 
 export type Task = z.infer<typeof TaskSchema>;
+export type TaskV1 = z.infer<typeof TaskV1Schema>;
+export type PlanningStatus = z.infer<typeof PlanningStatusSchema>;
 export type TaskInput = z.input<typeof TaskInputSchema>;
+export type Project = z.infer<typeof ProjectSchema>;
+export type ProjectInput = z.input<typeof ProjectInputSchema>;
+export type ProjectUpdate = z.input<typeof ProjectUpdateSchema>;
 export type Habit = z.infer<typeof HabitSchema>;
 export type HabitInput = z.input<typeof HabitInputSchema>;
 export type HabitLog = z.infer<typeof HabitLogSchema>;

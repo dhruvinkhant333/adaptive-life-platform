@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (in development)
+
+- Added explicit Inbox capture and planned-task organization without coupling planning state to task completion, project assignment or dates.
+- Added date-based Today, Upcoming and Overdue planning, a seven-day agenda, combined task filters and sorting, and task/project search destinations.
+- Added independent, persistent Show completed preferences for each planning view and project, retaining the legacy preference as a fallback and exporting backup v5 with v1-v4 import compatibility.
+
 ## 0.2.1
 
 - Corrected task due-date validation and separated daily planned progress from overdue and undated tasks.

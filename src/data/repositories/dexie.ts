@@ -1,15 +1,18 @@
 import { AppDB } from '../db';
 import {
   FocusSessionSchema, HabitInputSchema, HabitLogSchema, HabitSchema, LayoutSchema, PreferencesSchema,
-  TaskInputSchema, TaskSchema, type Preferences, type Task,
+  ProjectInputSchema, ProjectSchema, ProjectUpdateSchema, TaskInputSchema, TaskSchema, type Preferences, type Project, type Task,
 } from '../schemas';
-import { BACKUP_FORMAT, BACKUP_VERSION, BackupFileSchema, BackupDataSchema, type BackupCounts, type BackupData, type ImportReport } from '../schemas/backup';
+import {
+  BACKUP_FORMAT, BACKUP_VERSION, BackupFileSchema, BackupDataSchema, BackupImportFileSchema,
+  type BackupCounts, type BackupData, type ImportReport,
+} from '../schemas/backup';
 import { newId } from '../../utils/id';
 import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs', theme: 'dark', accent: '#3B82F6', density: 'comfortable', fontScale: 1,
-  reducedMotion: false, hiddenModules: [], preset: 'balanced',
+  reducedMotion: false, hiddenModules: [], preset: 'balanced', showCompletedTasks: false, showCompletedByContext: {},
 };
 
 export function createRepositories(db: AppDB): Repositories {
@@ -17,6 +20,18 @@ export function createRepositories(db: AppDB): Repositories {
     const row = await db.tasks.get(id);
     if (!row) throw new Error(`Task not found: ${id}`);
     return TaskSchema.parse(row);
+  };
+  const getProject = async (id: string): Promise<Project> => {
+    const row = await db.projects.get(id);
+    if (!row) throw new Error(`Project not found: ${id}`);
+    return ProjectSchema.parse(row);
+  };
+  const validateTaskProject = async (projectId: string | null, previousProjectId: string | null = null) => {
+    if (projectId === null) return;
+    const project = await getProject(projectId);
+    if (project.status === 'archived' && projectId !== previousProjectId) {
+      throw new Error(`Project is archived and cannot receive new tasks: ${projectId}`);
+    }
   };
   const putTask = async (task: Task): Promise<Task> => {
     const valid = TaskSchema.parse({ ...task, updatedAt: Date.now() });
@@ -31,24 +46,25 @@ export function createRepositories(db: AppDB): Repositories {
     focusSessions: await db.focusSessions.toArray(),
     preferences: [await readPrefs()],
     layouts: await db.layouts.toArray(),
+    projects: await db.projects.toArray(),
   });
   const createImportPlan = async (data: BackupData): Promise<{ report: ImportReport; rows: BackupData }> => {
-    const [existingTasks, existingHabits, existingLogs, existingFocus, existingPreferences, existingLayouts] = await Promise.all([
-      db.tasks.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.focusSessions.toArray(),
+    const [existingTasks, existingProjects, existingHabits, existingLogs, existingFocus, existingPreferences, existingLayouts] = await Promise.all([
+      db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.focusSessions.toArray(),
       db.preferences.toArray(), db.layouts.toArray(),
     ]);
     const idSet = (records: readonly { id: string }[]) => new Set(records.map((record) => record.id));
     const existing = {
-      tasks: idSet(existingTasks), habits: idSet(existingHabits), habitLogs: idSet(existingLogs),
+      tasks: idSet(existingTasks), projects: idSet(existingProjects), habits: idSet(existingHabits), habitLogs: idSet(existingLogs),
       focusSessions: idSet(existingFocus), preferences: idSet(existingPreferences), layouts: idSet(existingLayouts),
     };
     const seen: Record<keyof BackupData, Set<string>> = {
-      tasks: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
+      tasks: new Set(), projects: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
       preferences: new Set(), layouts: new Set(),
     };
     const added = zeroCounts(), skippedDuplicates = zeroCounts(), skippedReferences = zeroCounts();
     const skippedConflicts = zeroCounts();
-    const rows: BackupData = { tasks: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [] };
+    const rows: BackupData = { tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [] };
     const importRows = <K extends keyof BackupData>(key: K, referencesExist: (row: BackupData[K][number]) => boolean = () => true) => {
       for (const row of data[key]) {
         const id = row.id;
@@ -65,7 +81,9 @@ export function createRepositories(db: AppDB): Repositories {
         added[key]++;
       }
     };
-    importRows('tasks');
+    importRows('projects');
+    const validProjectIds = new Set([...existing.projects, ...rows.projects.map((project) => project.id)]);
+    importRows('tasks', (row) => row.projectId === null || validProjectIds.has(row.projectId));
     importRows('habits');
     const validHabitIds = new Set([...existing.habits, ...rows.habits.map((habit) => habit.id)]);
     importRows('habitLogs', (row) => validHabitIds.has(row.habitId));
@@ -97,10 +115,18 @@ export function createRepositories(db: AppDB): Repositories {
           ...rest, id: newId(), status: 'open', completedAt: null, createdAt: now, updatedAt: now,
           subtasks: subtasks.map((title) => ({ id: newId(), title, done: false })),
         });
-        await db.tasks.put(task);
+        await db.transaction('rw', [db.tasks, db.projects], async () => {
+          await validateTaskProject(task.projectId);
+          await db.tasks.put(task);
+        });
         return task;
       },
-      update: async (id, patch) => putTask({ ...(await getTask(id)), ...patch }),
+      update: async (id, patch) => db.transaction('rw', [db.tasks, db.projects], async () => {
+        const current = await getTask(id);
+        const next = { ...current, ...patch };
+        await validateTaskProject(next.projectId, current.projectId);
+        return putTask(next);
+      }),
       setStatus: async (id, status) =>
         putTask({ ...(await getTask(id)), status, completedAt: status === 'done' ? Date.now() : null }),
       toggleSubtask: async (id, subtaskId) => {
@@ -108,7 +134,54 @@ export function createRepositories(db: AppDB): Repositories {
         return putTask({ ...t, subtasks: t.subtasks.map((s) => (s.id === subtaskId ? { ...s, done: !s.done } : s)) });
       },
       remove: (id) => db.tasks.delete(id),
-      restore: async (task) => { await db.tasks.put(TaskSchema.parse(task)); },
+      restore: async (task) => db.transaction('rw', [db.tasks, db.projects], async () => {
+        const valid = TaskSchema.parse(task);
+        await validateTaskProject(valid.projectId, valid.projectId);
+        await db.tasks.put(valid);
+      }),
+    },
+    projects: {
+      create: async (input) => {
+        const { name, description, color } = ProjectInputSchema.parse(input);
+        const now = Date.now();
+        const project = ProjectSchema.parse({
+          id: newId(), name, description, color, status: 'active', createdAt: now, updatedAt: now, archivedAt: null,
+        });
+        await db.projects.add(project);
+        return project;
+      },
+      get: async (id) => {
+        const row = await db.projects.get(id);
+        return row ? ProjectSchema.parse(row) : undefined;
+      },
+      list: async () => (await db.projects.toArray())
+        .map((row) => ProjectSchema.parse(row))
+        .sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name)),
+      update: async (id, patch) => {
+        const changes = ProjectUpdateSchema.parse(patch);
+        return db.transaction('rw', db.projects, async () => {
+          const current = await getProject(id);
+          const updated = ProjectSchema.parse({ ...current, ...changes, updatedAt: Date.now() });
+          await db.projects.put(updated);
+          return updated;
+        });
+      },
+      archive: async (id) => db.transaction('rw', [db.projects, db.tasks], async () => {
+        const current = await getProject(id);
+        if (current.status === 'archived') return current;
+        const now = Date.now();
+        const archived = ProjectSchema.parse({ ...current, status: 'archived', archivedAt: now, updatedAt: now });
+        await db.projects.put(archived);
+        return archived;
+      }),
+      restore: async (id) => db.transaction('rw', db.projects, async () => {
+        const current = await getProject(id);
+        if (current.status === 'active') return current;
+        const now = Date.now();
+        const restored = ProjectSchema.parse({ ...current, status: 'active', archivedAt: null, updatedAt: now });
+        await db.projects.put(restored);
+        return restored;
+      }),
     },
     habits: {
       list: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => !h.archived),
@@ -162,21 +235,20 @@ export function createRepositories(db: AppDB): Repositories {
         data: await readBackupData(),
       }),
       previewImport: async (input) => {
-        const backup = BackupFileSchema.parse(input);
-        return (await createImportPlan(backup.data)).report;
+        const data = parseBackupData(input);
+        return (await createImportPlan(data)).report;
       },
       importData: async (input) => {
-        const backup = BackupFileSchema.parse(input);
-        return db.transaction('rw', [db.tasks, db.habits, db.habitLogs, db.focusSessions, db.preferences, db.layouts], async () => {
-          const { report, rows } = await createImportPlan(backup.data);
-          await Promise.all([
-            db.tasks.bulkAdd(rows.tasks),
-            db.habits.bulkAdd(rows.habits),
-            db.habitLogs.bulkAdd(rows.habitLogs),
-            db.focusSessions.bulkAdd(rows.focusSessions),
-            db.preferences.bulkAdd(rows.preferences),
-            db.layouts.bulkAdd(rows.layouts),
-          ]);
+        const data = parseBackupData(input);
+        return db.transaction('rw', [db.tasks, db.projects, db.habits, db.habitLogs, db.focusSessions, db.preferences, db.layouts], async () => {
+          const { report, rows } = await createImportPlan(data);
+          await db.projects.bulkAdd(rows.projects);
+          await db.tasks.bulkAdd(rows.tasks);
+          await db.habits.bulkAdd(rows.habits);
+          await db.habitLogs.bulkAdd(rows.habitLogs);
+          await db.focusSessions.bulkAdd(rows.focusSessions);
+          await db.preferences.bulkAdd(rows.preferences);
+          await db.layouts.bulkAdd(rows.layouts);
           return report;
         });
       },
@@ -184,6 +256,40 @@ export function createRepositories(db: AppDB): Repositories {
   };
 }
 
+function parseBackupData(input: unknown): BackupData {
+  const backup = BackupImportFileSchema.parse(input);
+  if (backup.version === 1) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      projects: [],
+      tasks: backup.data.tasks.map((task) => ({
+        ...task, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
+      })),
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
+    });
+  }
+  if (backup.version === 2) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      tasks: backup.data.tasks.map((task) => ({ ...task, planningStatus: 'planned' })),
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false })),
+    });
+  }
+  if (backup.version === 3) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedTasks: false, showCompletedByContext: {} })),
+    });
+  }
+  if (backup.version === 4) {
+    return BackupDataSchema.parse({
+      ...backup.data,
+      preferences: backup.data.preferences.map((preferences) => ({ ...preferences, showCompletedByContext: {} })),
+    });
+  }
+  return backup.data;
+}
+
 function zeroCounts(): BackupCounts {
-  return { tasks: 0, habits: 0, habitLogs: 0, focusSessions: 0, preferences: 0, layouts: 0 };
+  return { tasks: 0, projects: 0, habits: 0, habitLogs: 0, focusSessions: 0, preferences: 0, layouts: 0 };
 }
