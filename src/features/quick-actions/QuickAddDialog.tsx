@@ -1,25 +1,31 @@
-import { useState, type FormEvent } from 'react';
-import { TaskInputSchema, type TaskInput } from '../../data/schemas';
+import { useEffect, useState, type FormEvent } from 'react';
+import { TaskInputSchema, type Project, type TaskInput } from '../../data/schemas';
 import { Modal } from '../../components/dialogs/Modal';
 
 interface QuickAddDialogProps {
   open: boolean;
   onClose(): void;
   onCreate(input: TaskInput): Promise<void>;
+  projects: Project[];
+  initialProjectId?: string | null;
 }
 
-export function QuickAddDialog({ open, onClose, onCreate }: QuickAddDialogProps) {
+export function QuickAddDialog({ open, onClose, onCreate, projects, initialProjectId = null }: QuickAddDialogProps) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<'high' | 'medium' | 'low'>('medium');
   const [category, setCategory] = useState<'academic' | 'fitness' | 'mind' | 'work' | 'personal'>('personal');
   const [dueDate, setDueDate] = useState('');
+  const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [subtasks, setSubtasks] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (open) setProjectId(initialProjectId ?? '');
+  }, [initialProjectId, open]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = TaskInputSchema.safeParse({ title, priority, category, dueDate: dueDate || null, subtasks: subtasks.split('\n').map((item) => item.trim()).filter(Boolean) });
+    const parsed = TaskInputSchema.safeParse({ title, priority, category, dueDate: dueDate || null, projectId: projectId || null, subtasks: subtasks.split('\n').map((item) => item.trim()).filter(Boolean) });
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'Check the task details.'); return; }
     setSaving(true);
     setError('');
@@ -29,6 +35,7 @@ export function QuickAddDialog({ open, onClose, onCreate }: QuickAddDialogProps)
       setPriority('medium');
       setCategory('personal');
       setDueDate('');
+      setProjectId(initialProjectId ?? '');
       setSubtasks('');
       onClose();
     } catch (e) {
@@ -55,6 +62,12 @@ export function QuickAddDialog({ open, onClose, onCreate }: QuickAddDialogProps)
         </div>
         <label>Due date <span className="optional-label">Optional</span>
           <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+        </label>
+        <label>Project <span className="optional-label">Optional</span>
+          <select aria-label="Project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+            <option value="">No project</option>
+            {projects.filter((project) => project.status === 'active').map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}
+          </select>
         </label>
         <label>Subtasks <span className="optional-label">Optional · one per line</span>
           <textarea value={subtasks} onChange={(event) => setSubtasks(event.target.value)} rows={3} placeholder={'Gather materials\nReview the outline'} />

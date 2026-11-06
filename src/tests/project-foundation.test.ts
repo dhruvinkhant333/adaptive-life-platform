@@ -8,6 +8,7 @@ import {
 } from '../data/schemas/backup';
 import { DateKeySchema, ProjectSchema, TaskSchema } from '../data/schemas';
 import { createSession } from '../utils/timer';
+import { projectProgress } from '../utils/projectProgress';
 
 let databaseNumber = 0;
 const fresh = () => createRepositories(new AppDB(`project-foundation-${++databaseNumber}-${Math.random()}`));
@@ -160,6 +161,28 @@ describe('project and task data foundation', () => {
     await expect(repos.projects.get(project.id)).resolves.toMatchObject({ status: 'archived' });
   });
 
+  it('restores an archived project without changing its task relationships', async () => {
+    const repos = fresh();
+    const project = await repos.projects.create({ name: 'Restore project' });
+    const task = await repos.tasks.create({ title: 'Historical task', projectId: project.id });
+    await repos.projects.archive(project.id);
+    const restored = await repos.projects.restore(project.id);
+    expect(restored).toMatchObject({ status: 'active', archivedAt: null });
+    expect(await repos.projects.restore(project.id)).toEqual(restored);
+    expect(await repos.tasks.list()).toContainEqual(expect.objectContaining({ id: task.id, projectId: project.id }));
+  });
+
+  it('derives project progress from linked top-level tasks only', async () => {
+    const repos = fresh();
+    const project = await repos.projects.create({ name: 'Progress project' });
+    await repos.tasks.create({ title: 'Open task', projectId: project.id, subtasks: ['A', 'B'] });
+    const completed = await repos.tasks.create({ title: 'Completed task', projectId: project.id });
+    await repos.tasks.setStatus(completed.id, 'done');
+    await repos.tasks.create({ title: 'Unassigned task' });
+    expect(projectProgress(project.id, await repos.tasks.list())).toEqual({ total: 2, completed: 1, percent: 50 });
+    expect(projectProgress('empty-project', await repos.tasks.list())).toEqual({ total: 0, completed: 0, percent: 0 });
+  });
+
   it('restores a removed historical task to its archived project through undo', async () => {
     const repos = fresh();
     const project = await repos.projects.create({ name: 'Archived project with history' });
@@ -179,6 +202,8 @@ describe('project and task data foundation', () => {
     const project = await repos.projects.create({ name: 'Valid project' });
     const task = await repos.tasks.create({ title: 'Assigned task', projectId: project.id });
     const unassignedTask = await repos.tasks.create({ title: 'Unassigned task' });
+    await expect(repos.tasks.update(task.id, { projectId: null })).resolves.toMatchObject({ projectId: null });
+    await expect(repos.tasks.update(task.id, { projectId: project.id })).resolves.toMatchObject({ projectId: project.id });
     await expect(repos.tasks.update(task.id, { projectId: 'missing-project' })).rejects.toThrow('Project not found');
     expect(await repos.tasks.list()).toContainEqual(expect.objectContaining({ id: task.id, projectId: project.id }));
     await repos.projects.archive(project.id);

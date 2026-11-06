@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { defaultWidgets } from '../data/presets';
 import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
-import type { FocusSession, Habit, Layout, Preferences, WidgetConfig } from '../data/schemas';
+import type { FocusSession, Habit, Layout, Preferences, Project, WidgetConfig } from '../data/schemas';
 import { loadPresetLayout, resetPresetLayout, saveCustomLayout, savePresetLayout } from '../features/customization/layoutService';
 import { repos, useTaskStore } from './providers/services';
 import { AppShell } from './layouts/AppShell';
@@ -13,6 +13,7 @@ import { readableOn } from '../utils/contrast';
 
 export function App() {
   const taskState = useTaskStore();
+  const [projects, setProjects] = useState<Project[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [habitLogs, setHabitLogs] = useState<AppData['habitLogs']>([]);
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
@@ -24,6 +25,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const refreshTasks = useCallback(async () => { await taskState.load(); }, [taskState.load]);
+  const refreshProjects = useCallback(async () => { setProjects(await repos.projects.list()); }, []);
   const refreshHabits = useCallback(async () => {
     const [nextHabits, logs] = await Promise.all([
       repos.habits.list(),
@@ -46,7 +48,7 @@ export function App() {
     setCompletedFocus(completedSessions);
   }, []);
   const refreshAll = useCallback(async () => {
-    await Promise.all([taskState.load(), refreshHabits()]);
+    await Promise.all([taskState.load(), refreshHabits(), refreshProjects()]);
     const [prefs, storedActive, sessions, custom] = await Promise.all([
       repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(),
     ]);
@@ -59,7 +61,7 @@ export function App() {
     setActiveFocus(active && active.status !== 'completed' ? active : null);
     setCompletedFocus(recoveredSessions);
     setCustomLayouts(custom);
-  }, [refreshHabits, taskState.load]);
+  }, [refreshHabits, refreshProjects, taskState.load]);
 
   useEffect(() => {
     let mounted = true;
@@ -155,8 +157,8 @@ export function App() {
   };
   const showError = (message: string) => setError(message);
   const data: AppData = {
-    tasks: taskState.tasks, habits, habitLogs, preferences, widgets, customLayouts, activeFocus, completedFocus,
-    loading, error, refreshTasks, refreshHabits, refreshAll, addHabit, toggleHabit, updatePreferences, switchPreset,
+    tasks: taskState.tasks, projects, habits, habitLogs, preferences, widgets, customLayouts, activeFocus, completedFocus,
+    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshAll, addHabit, toggleHabit, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
     resetFocus, refreshFocus, showError,
   };

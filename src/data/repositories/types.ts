@@ -17,6 +17,7 @@ export interface ProjectRepository {
   list(): Promise<Project[]>;
   update(id: string, patch: ProjectUpdate): Promise<Project>;
   archive(id: string): Promise<Project>;
+  restore(id: string): Promise<Project>;
 }
 export interface HabitRepository {
   list(): Promise<Habit[]>;

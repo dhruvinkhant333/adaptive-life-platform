@@ -1,4 +1,4 @@
-# Architecture (v0.2.1)
+# Architecture (v0.3 development)
 Layers depend downward: routed UI -> stores/features -> repository interfaces -> Dexie/IndexedDB.
 
 - `data/schemas`: Zod schemas are the source of truth; TypeScript types are inferred from them.
@@ -24,6 +24,7 @@ Key decisions:
 - `utils/dailyProgress.ts` derives planned, completed, overdue and undated task groups from date keys. Only tasks due on the selected date contribute to its completion ratio.
 - Focus persistence stores timestamps and optional task/subject references; active timers are recovered by computing remaining time from stored start and pause values.
 - Project records are validated at repository boundaries. Task creation and reassignment check project references transactionally; archived projects retain their tasks but cannot receive newly assigned tasks. Undo/restore and backup import may restore historical tasks linked to archived projects; importing archived projects and their tasks is supported as a historical restore.
+- Projects are presented through nested Plan routes and use the shared task store/repository. Project progress is derived from linked top-level task records; embedded subtasks are not counted separately. Archive and restore change project state without deleting or unlinking tasks.
 - Task tags are trimmed, whitespace-normalized and lowercased before case-insensitive deduplication. Date-only task fields remain `YYYY-MM-DD` strings and are not converted through UTC timestamps.
 - Start and due dates are validated independently; no start-before-due scheduling rule is imposed in this phase.
 - Route screens are lazy-loaded, while the app shell and core styles remain part of the initial load.

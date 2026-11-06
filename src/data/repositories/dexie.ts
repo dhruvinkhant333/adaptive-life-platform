@@ -174,6 +174,14 @@ export function createRepositories(db: AppDB): Repositories {
         await db.projects.put(archived);
         return archived;
       }),
+      restore: async (id) => db.transaction('rw', db.projects, async () => {
+        const current = await getProject(id);
+        if (current.status === 'active') return current;
+        const now = Date.now();
+        const restored = ProjectSchema.parse({ ...current, status: 'active', archivedAt: null, updatedAt: now });
+        await db.projects.put(restored);
+        return restored;
+      }),
     },
     habits: {
       list: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => !h.archived),

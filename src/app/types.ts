@@ -1,7 +1,8 @@
-import type { FocusSession, Habit, HabitLog, Layout, Preferences, PresetKey, Task, WidgetConfig } from '../data/schemas';
+import type { FocusSession, Habit, HabitLog, Layout, Preferences, PresetKey, Project, Task, WidgetConfig } from '../data/schemas';
 
 export interface AppData {
   tasks: Task[];
+  projects: Project[];
   habits: Habit[];
   habitLogs: HabitLog[];
   preferences: Preferences;
@@ -12,6 +13,7 @@ export interface AppData {
   loading: boolean;
   error: string | null;
   refreshTasks(): Promise<void>;
+  refreshProjects(): Promise<void>;
   refreshHabits(): Promise<void>;
   refreshAll(): Promise<void>;
   addHabit(name: string, frequency: Habit['frequency'], weeklyTarget: number): Promise<void>;
