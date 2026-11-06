@@ -1,0 +1,164 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter } from 'react-router-dom';
+import { defaultWidgets } from '../data/presets';
+import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
+import type { FocusSession, Habit, Layout, Preferences, WidgetConfig } from '../data/schemas';
+import { loadPresetLayout, resetPresetLayout, saveCustomLayout, savePresetLayout } from '../features/customization/layoutService';
+import { repos, useTaskStore } from './providers/services';
+import { AppShell } from './layouts/AppShell';
+import type { AppData } from './types';
+import { toDateKey, weekStartKey } from '../utils/dates';
+import { createSession, pause, resume, settle } from '../utils/timer';
+import { readableOn } from '../utils/contrast';
+
+export function App() {
+  const taskState = useTaskStore();
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [habitLogs, setHabitLogs] = useState<AppData['habitLogs']>([]);
+  const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [widgets, setWidgetsState] = useState<WidgetConfig[]>(defaultWidgets('balanced'));
+  const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
+  const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
+  const [completedFocus, setCompletedFocus] = useState<FocusSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshTasks = useCallback(async () => { await taskState.load(); }, [taskState.load]);
+  const refreshHabits = useCallback(async () => {
+    const [nextHabits, logs] = await Promise.all([
+      repos.habits.list(),
+      repos.habitLogs.listBetween(weekStartKey(), toDateKey()),
+    ]);
+    setHabits(nextHabits);
+    setHabitLogs(logs);
+  }, []);
+  const refreshFocus = useCallback(async () => {
+    const [active, completed] = await Promise.all([repos.focus.getActive(), repos.focus.listCompleted()]);
+    let completedSessions = completed;
+    if (active) {
+      const current = settle(active, Date.now());
+      if (current.status === 'completed') await repos.focus.save(current);
+      setActiveFocus(current.status === 'completed' ? null : current);
+      if (current.status === 'completed') completedSessions = await repos.focus.listCompleted();
+    } else {
+      setActiveFocus(null);
+    }
+    setCompletedFocus(completedSessions);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      try {
+        await Promise.all([taskState.load(), refreshHabits()]);
+        const [prefs, storedActive, sessions, custom] = await Promise.all([
+          repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(),
+        ]);
+        if (!mounted) return;
+        const layout = await loadPresetLayout(repos.layouts, prefs.preset);
+        if (!mounted) return;
+        const active = storedActive ? settle(storedActive, Date.now()) : null;
+        if (active?.status === 'completed') await repos.focus.save(active);
+        const recoveredSessions = active?.status === 'completed' ? await repos.focus.listCompleted() : sessions;
+        setPreferences(prefs);
+        setWidgetsState(layout);
+        setActiveFocus(active && active.status !== 'completed' ? active : null);
+        setCompletedFocus(recoveredSessions);
+        setCustomLayouts(custom);
+        setLoading(false);
+      } catch (e) {
+        if (mounted) {
+          setError(e instanceof Error ? e.message : 'Local data could not be loaded.');
+          setLoading(false);
+        }
+      }
+    })();
+    return () => { mounted = false; };
+  }, [refreshHabits, taskState.load]);
+
+  useEffect(() => {
+    const applyTheme = () => {
+      document.documentElement.dataset.theme = preferences.theme === 'system'
+        ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : preferences.theme;
+    };
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    applyTheme();
+    media.addEventListener('change', applyTheme);
+    document.documentElement.style.setProperty('--accent', preferences.accent);
+    document.documentElement.style.setProperty('--on-accent', readableOn(preferences.accent));
+    document.documentElement.dataset.motion = preferences.reducedMotion ? 'reduce' : 'full';
+    document.documentElement.dataset.density = preferences.density;
+    document.documentElement.style.setProperty('--font-scale', String(preferences.fontScale));
+    return () => media.removeEventListener('change', applyTheme);
+  }, [preferences]);
+
+  const updatePreferences: AppData['updatePreferences'] = async (patch) => {
+    const next = await repos.preferences.save(patch);
+    setPreferences(next);
+  };
+  const switchPreset: AppData['switchPreset'] = async (preset) => {
+    const nextWidgets = await loadPresetLayout(repos.layouts, preset);
+    const nextPrefs = await repos.preferences.save({ preset });
+    setPreferences(nextPrefs);
+    setWidgetsState(nextWidgets);
+  };
+  const setWidgets: AppData['setWidgets'] = async (next) => {
+    await savePresetLayout(repos.layouts, preferences.preset, next);
+    setWidgetsState(next);
+  };
+  const restoreWidgets: AppData['restoreWidgets'] = async () => {
+    await resetPresetLayout(repos.layouts, preferences.preset);
+    setWidgetsState(defaultWidgets(preferences.preset));
+  };
+  const savePersonalLayout: AppData['savePersonalLayout'] = async (name) => {
+    await saveCustomLayout(repos.layouts, name, widgets);
+    setCustomLayouts(await repos.layouts.listCustom());
+  };
+  const loadPersonalLayout: AppData['loadPersonalLayout'] = async (id) => {
+    const layout = customLayouts.find((item) => item.id === id);
+    if (layout) await setWidgets(layout.widgets);
+  };
+  const addHabit: AppData['addHabit'] = async (name, frequency, weeklyTarget) => {
+    await repos.habits.create({ name, frequency, weeklyTarget });
+    await refreshHabits();
+  };
+  const toggleHabit: AppData['toggleHabit'] = async (id) => {
+    await repos.habitLogs.toggle(id, toDateKey());
+    await refreshHabits();
+  };
+  const startFocus: AppData['startFocus'] = async (durationMinutes) => {
+    if (activeFocus) return;
+    const session = createSession(durationMinutes * 60_000, Date.now());
+    await repos.focus.save(session);
+    setActiveFocus(session);
+  };
+  const pauseFocus: AppData['pauseFocus'] = async () => {
+    if (!activeFocus) return;
+    const next = pause(activeFocus, Date.now());
+    await repos.focus.save(next);
+    setActiveFocus(next);
+  };
+  const resumeFocus: AppData['resumeFocus'] = async () => {
+    if (!activeFocus) return;
+    const next = resume(activeFocus, Date.now());
+    await repos.focus.save(next);
+    setActiveFocus(next);
+  };
+  const resetFocus: AppData['resetFocus'] = async () => {
+    if (!activeFocus) return;
+    const next = { ...activeFocus, status: 'abandoned' as const };
+    await repos.focus.save(next);
+    setActiveFocus(null);
+  };
+  const showError = (message: string) => setError(message);
+  const data: AppData = {
+    tasks: taskState.tasks, habits, habitLogs, preferences, widgets, customLayouts, activeFocus, completedFocus,
+    loading, error, refreshTasks, refreshHabits, addHabit, toggleHabit, updatePreferences, switchPreset,
+    setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
+    resetFocus, refreshFocus, showError,
+  };
+
+  if (loading) return <main className="loading-screen" aria-live="polite">Loading your local workspace…</main>;
+  return <BrowserRouter><AppShell data={data} onDismissError={() => setError(null)} /></BrowserRouter>;
+}

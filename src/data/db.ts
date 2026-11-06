@@ -1,0 +1,28 @@
+import Dexie, { type Table } from 'dexie';
+import type { FocusSession, Habit, HabitLog, Layout, Preferences, Task } from './schemas';
+
+/**
+ * Migration strategy: never edit a released version. To change a schema, add
+ * `this.version(n+1).stores({...}).upgrade(tx => ...)` and keep earlier versions listed,
+ * so Dexie upgrades existing browsers step by step. Zod schemas then validate on read.
+ */
+export class AppDB extends Dexie {
+  tasks!: Table<Task, string>;
+  habits!: Table<Habit, string>;
+  habitLogs!: Table<HabitLog, string>;
+  focusSessions!: Table<FocusSession, string>;
+  preferences!: Table<Preferences, string>;
+  layouts!: Table<Layout, string>;
+
+  constructor(name = 'adaptive-life') {
+    super(name);
+    this.version(1).stores({
+      tasks: 'id, status, dueDate, category, createdAt',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+    });
+  }
+}

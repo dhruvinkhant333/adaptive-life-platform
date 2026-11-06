@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { AppDB } from '../data/db';
+import { createRepositories } from '../data/repositories/dexie';
+import { createTaskStore } from '../stores/taskStore';
+import { currentStreak, weeklyProgress } from '../utils/habits';
+
+let n = 0;
+const fresh = () => { const name = `t-${++n}-${Math.random()}`; const db = new AppDB(name); return { name, db, repos: createRepositories(db) }; };
+
+describe('tasks', () => {
+  it('creates, completes, reopens, edits, deletes and undoes', async () => {
+    const { repos } = fresh();
+    const store = createTaskStore(repos.tasks);
+    const t = await store.getState().add({ title: 'Revise unit 3', priority: 'high', category: 'academic', subtasks: ['Notes'] });
+    expect(store.getState().tasks[0].status).toBe('open');
+    await store.getState().toggle(t.id);
+    expect(store.getState().tasks[0].status).toBe('done');
+    expect(store.getState().tasks[0].completedAt).not.toBeNull();
+    await store.getState().toggle(t.id);
+    expect(store.getState().tasks[0].status).toBe('open');
+    await store.getState().toggleSubtask(t.id, t.subtasks[0].id);
+    expect(store.getState().tasks[0].subtasks[0].done).toBe(true);
+    await store.getState().edit(t.id, { title: 'Revise unit 4', dueDate: '2026-11-10' });
+    expect(store.getState().tasks[0].title).toBe('Revise unit 4');
+    await store.getState().remove(t.id);
+    expect(store.getState().tasks).toHaveLength(0);
+    await store.getState().undoRemove();
+    expect(store.getState().tasks).toHaveLength(1);
+  });
+  it('rejects an empty title and a malformed date', async () => {
+    const { repos } = fresh();
+    await expect(repos.tasks.create({ title: '   ' })).rejects.toThrow();
+    await expect(repos.tasks.create({ title: 'x', dueDate: '10/11/2026' })).rejects.toThrow();
+  });
+});
+
+describe('habits', () => {
+  it('derives progress from dated logs and supports undo', async () => {
+    const { repos } = fresh();
+    const h = await repos.habits.create({ name: 'Read', frequency: 'daily' });
+    expect(await repos.habitLogs.toggle(h.id, '2026-11-02')).toBe(true);
+    await repos.habitLogs.toggle(h.id, '2026-11-03');
+    await repos.habitLogs.toggle(h.id, '2026-11-04');
+    const logs = await repos.habitLogs.listBetween('2026-11-02', '2026-11-08');
+    expect(weeklyProgress(h, logs, '2026-11-02')).toMatchObject({ done: 3, target: 7 });
+    expect(currentStreak(h.id, logs, '2026-11-04')).toBe(3);
+    expect(await repos.habitLogs.toggle(h.id, '2026-11-04')).toBe(false);
+    const after = await repos.habitLogs.listForHabit(h.id);
+    expect(after).toHaveLength(2);
+    expect(currentStreak(h.id, after, '2026-11-04')).toBe(2);
+  });
+});
+
+describe('persistence across reload', () => {
+  it('keeps tasks and theme after the database is closed and reopened', async () => {
+    const { name, db, repos } = fresh();
+    await repos.tasks.create({ title: 'Survive reload' });
+    await repos.preferences.save({ theme: 'light', accent: '#22C55E' });
+    db.close();
+    const again = createRepositories(new AppDB(name));
+    expect((await again.tasks.list()).map((t) => t.title)).toEqual(['Survive reload']);
+    expect(await again.preferences.get()).toMatchObject({ theme: 'light', accent: '#22C55E', preset: 'balanced' });
+  });
+});

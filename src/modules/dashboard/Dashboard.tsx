@@ -1,0 +1,204 @@
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Clock3, Flame, Grip, Minus, Plus,
+  RotateCcw, Sparkles, Target, TrendingUp, X,
+} from 'lucide-react';
+import { useTaskStore } from '../../app/providers/services';
+import type { AppData } from '../../app/types';
+import { PRESET_LABELS } from '../../data/presets';
+import { WIDGET_META } from '../../data/widgets';
+import type { Task, WidgetConfig } from '../../data/schemas';
+import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget, setWidgetOption } from '../../features/customization/layoutOps';
+import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
+import { toDateKey } from '../../utils/dates';
+
+interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
+
+export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
+  const [editing, setEditing] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
+  const [layoutName, setLayoutName] = useState('');
+  const tasks = useTaskStore((state) => state.tasks);
+  const toggleTask = useTaskStore((state) => state.toggle);
+  const todayKey = toDateKey();
+  const openTasks = useMemo(() => tasks.filter((task) => task.status === 'open'), [tasks]);
+  const todayTasks = openTasks.filter((task) => !task.dueDate || task.dueDate <= todayKey).slice(0, 4);
+  const completedToday = tasks.filter((task) => task.status === 'done' && task.completedAt && toDateKey(task.completedAt) === todayKey).length;
+  const doneHabits = data.habits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
+  const progress = tasks.length ? Math.round((completedToday / Math.max(1, tasks.length)) * 100) : 0;
+
+  const changeWidgets = async (widgets: WidgetConfig[]) => {
+    try { await data.setWidgets(widgets); } catch (e) { data.showError(e instanceof Error ? e.message : 'Dashboard layout could not be saved.'); }
+  };
+  const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
+  const saveCustom = async () => {
+    if (!layoutName.trim()) return;
+    try {
+      await data.savePersonalLayout(layoutName.trim());
+      setSavingLayout(false);
+      setLayoutName('');
+      notify('Personal dashboard layout saved.');
+    } catch (e) { data.showError(e instanceof Error ? e.message : 'Layout could not be saved.'); }
+  };
+  const loadCustom = async (id: string) => {
+    try { await data.loadPersonalLayout(id); notify('Personal layout loaded for this preset.'); }
+    catch (e) { data.showError(e instanceof Error ? e.message : 'Layout could not be loaded.'); }
+  };
+
+  return <section className="page dashboard-page">
+    <div className="page-heading dashboard-heading">
+      <div>
+        <p className="eyebrow">{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p>
+        <h1>Today, at your pace.</h1>
+        <p className="subheading">A little structure goes a long way. Choose what matters today.</p>
+      </div>
+      <div className="heading-actions">
+        <label className="preset-picker">Experience
+          <select aria-label="Experience preset" value={data.preferences.preset} onChange={(event) => {
+            void data.switchPreset(event.target.value as typeof data.preferences.preset).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Preset could not be changed.'));
+          }}>
+            {Object.entries(PRESET_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <button className="button secondary" onClick={() => setEditing((value) => !value)}>
+          <Grip size={16} /> {editing ? 'Done editing' : 'Edit dashboard'}
+        </button>
+      </div>
+    </div>
+
+    {editing && <div className="editor-panel" aria-label="Dashboard editor">
+      <div className="editor-title"><div><h2>Dashboard library</h2><p>Add, arrange and resize widgets. Your {PRESET_LABELS[data.preferences.preset]} layout is saved separately.</p></div>
+        <button className="icon-button" aria-label="Close dashboard editor" onClick={() => setEditing(false)}><X size={18} /></button></div>
+      <div className="widget-library">
+        {availableWidgets(data.widgets).map((type) => <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}>
+          <Plus size={15} /><span><b>{WIDGET_META[type].title}</b><small>{WIDGET_META[type].description}</small></span>
+        </button>)}
+        {availableWidgets(data.widgets).length === 0 && <p className="muted-copy">All available widgets are on your dashboard.</p>}
+      </div>
+      <div className="editor-bottom">
+        <button className="text-button" onClick={() => void data.restoreWidgets().catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Defaults could not be restored.'))}><RotateCcw size={14} /> Restore preset defaults</button>
+        <div className="personal-layouts">
+          {data.customLayouts.length > 0 && <select aria-label="Load personal layout" defaultValue="" onChange={(event) => { if (event.target.value) void loadCustom(event.target.value); }}>
+            <option value="">Load saved layout…</option>{data.customLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
+          </select>}
+          {savingLayout ? <form className="save-layout-form" onSubmit={(event) => { event.preventDefault(); void saveCustom(); }}>
+            <input aria-label="Personal layout name" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Layout name" required />
+            <button type="submit" className="text-button">Save</button>
+          </form> : <button className="text-button" onClick={() => setSavingLayout(true)}>Save as personal layout</button>}
+        </div>
+      </div>
+    </div>}
+
+    {data.widgets.length === 0 ? <div className="empty-state"><div className="empty-icon"><Grip /></div><h2>Your dashboard is a blank canvas</h2><p>Add a widget to create a view that works for you.</p><button className="button primary" onClick={() => setEditing(true)}><Plus size={16} /> Browse widgets</button></div> :
+      <div className="widget-grid">{data.widgets.map((widget, index) => <article key={widget.id} className={`widget-card span-${widget.size}`}>
+        <WidgetContent
+          widget={widget}
+          data={data}
+          taskCount={tasks.length}
+          todayTasks={todayTasks}
+          completedToday={completedToday}
+          doneHabits={doneHabits}
+          progress={progress}
+          onQuickAdd={onQuickAdd}
+          onToggleTask={(id) => void toggleTask(id).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}
+        />
+        {editing && <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
+          <button className="icon-button" aria-label={`Move ${WIDGET_META[widget.type].title} up`} disabled={index === 0} onClick={() => change((current) => moveWidget(current, widget.id, -1))}><ArrowUp size={15} /></button>
+          <button className="icon-button" aria-label={`Move ${WIDGET_META[widget.type].title} down`} disabled={index === data.widgets.length - 1} onClick={() => change((current) => moveWidget(current, widget.id, 1))}><ArrowDown size={15} /></button>
+          <select aria-label={`Size of ${WIDGET_META[widget.type].title}`} value={widget.size} onChange={(event) => change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))}>
+            <option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option>
+          </select>
+          {widget.type === 'priorities' && <label className="widget-option">Show
+            <select aria-label="Priority items to show" value={typeof widget.options.maxItems === 'number' ? widget.options.maxItems : 4} onChange={(event) => change((current) => setWidgetOption(current, widget.id, 'maxItems', Number(event.target.value)))}>
+              <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+            </select>
+          </label>}
+          <button className="icon-button danger-hover" aria-label={`Remove ${WIDGET_META[widget.type].title}`} onClick={() => change((current) => removeWidget(current, widget.id))}><X size={15} /></button>
+        </div>}
+      </article>)}</div>}
+  </section>;
+}
+
+function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, doneHabits, progress, onQuickAdd, onToggleTask }: {
+  widget: WidgetConfig; data: AppData; taskCount: number; todayTasks: Task[];
+  completedToday: number; doneHabits: number; progress: number; onQuickAdd(): void; onToggleTask(id: string): void;
+}) {
+  const title = WIDGET_META[widget.type].title;
+  const maxItems = typeof widget.options.maxItems === 'number' ? widget.options.maxItems : 4;
+  const active = data.activeFocus;
+  const [tick, setTick] = useState(Date.now());
+  useEffect(() => {
+    if (active?.status !== 'running') return;
+    const timer = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active?.status]);
+  const focusRemaining = active ? Math.max(0, active.durationMs - Math.max(0, (active.status === 'paused' && active.pausedAt !== null ? active.pausedAt : tick) - active.startedAt - active.pausedTotalMs)) : 0;
+  useEffect(() => {
+    if (active?.status === 'running' && focusRemaining === 0) {
+      void data.refreshFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
+    }
+  }, [active?.status, focusRemaining]);
+  const [minute, second] = [Math.floor(focusRemaining / 60_000), Math.floor((focusRemaining % 60_000) / 1000)];
+  const habitLogs = data.habitLogs;
+  const completionLabel = `${completedToday} completed today`;
+  switch (widget.type) {
+    case 'welcome': return <div className="welcome-widget">
+      <div className="welcome-copy"><span className="welcome-icon"><Sparkles size={18} /></span><span className="eyebrow">YOUR DAILY OVERVIEW</span>
+        <h2>Make room for what matters.</h2><p>{openSummary(todayTasks.length, doneHabits, data.habits.length)}</p>
+      </div>
+      <div className="welcome-metrics"><div className="progress-ring" style={{ '--progress': `${progress}%` } as CSSProperties & { '--progress': string }}><span>{progress}<small>%</small></span></div><div><b>{completionLabel}</b><small>{data.habits.length - doneHabits} habits left to check in</small></div></div>
+      <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
+    </div>;
+    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail={`${Math.min(todayTasks.length, maxItems)} of ${todayTasks.length}`}>
+      {todayTasks.length ? <ul className="task-preview-list">{todayTasks.slice(0, maxItems).map((task) => <li key={task.id}>
+        <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`Complete ${task.title}`} onClick={() => onToggleTask(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
+        <span className="task-preview-title">{task.title}</span><span className={`priority-dot ${task.priority}`} title={`${task.priority} priority`} />
+      </li>)}</ul> : <div className="widget-empty"><Check size={17} /> Your priority list is clear.</div>}
+      <button className="text-button" onClick={onQuickAdd}><Plus size={14} /> Add priority</button>
+    </WidgetHeader>;
+    case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Preview">
+      <div className="schedule-list"><div><time>09:30</time><span className="schedule-mark blue" /><p><b>Focused work</b><small>Personal time block · sample</small></p></div><div><time>13:00</time><span className="schedule-mark purple" /><p><b>Review notes</b><small>Study session · sample</small></p></div><div><time>16:30</time><span className="schedule-mark green" /><p><b>Take a walk</b><small>Wellbeing · sample</small></p></div></div>
+      <span className="disclaimer">Sample schedule · calendar not connected</span>
+    </WidgetHeader>;
+    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${data.habits.length} done`}>
+      {data.habits.length ? <ul className="habit-preview-list">{data.habits.slice(0, 4).map((habit) => {
+        const done = habitLogs.some((log) => log.habitId === habit.id && log.date === toDateKey());
+        return <li key={habit.id}><button className={`check-control ${done ? 'checked habit-check' : ''}`} aria-label={`${done ? 'Undo' : 'Complete'} ${habit.name} today`} onClick={() => void data.toggleHabit(habit.id).catch((e) => data.showError(e instanceof Error ? e.message : 'Habit check-in failed.'))}>{done && <Check size={12} />}</button><span>{habit.name}</span><small>{habit.frequency === 'daily' ? 'Daily' : `${habit.weeklyTarget}× / week`}</small></li>;
+      })}</ul> : <div className="widget-empty">Set up a habit to start a gentle routine.</div>}
+    </WidgetHeader>;
+    case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'}>
+      <div className="focus-widget-time">{active ? `${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}` : '25:00'}</div>
+      <div className="focus-widget-actions">{active ? <><button className="button primary" onClick={() => void (active.status === 'paused' ? data.resumeFocus() : data.pauseFocus()).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer update failed.'))}>{active.status === 'paused' ? <ChevronDown size={15} /> : <Minus size={15} />}{active.status === 'paused' ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => void data.resetFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer reset failed.'))}>Reset</button></> :
+        <button className="button primary" onClick={() => void data.startFocus(25).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer could not start.'))}><Target size={15} /> Start focus</button>}</div>
+      <span className="disclaimer">Elapsed time is not a measure of concentration.</span>
+    </WidgetHeader>;
+    case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Sample records">
+      <div className="academic-preview"><div className="academic-progress"><span>Image Processing and Computer Vision</span><b>2 / 4 topics</b></div><div className="bar-track"><i style={{ width: '50%' }} /></div>
+        <div className="topic-pills">{SAMPLE_ACADEMICS.slice(1).map((item) => <span key={item.id} className={item.hint?.includes('ready') ? 'ready' : ''}>{item.label}</span>)}</div>
+      </div><span className="disclaimer">Example data · academic tools are a preview</span>
+    </WidgetHeader>;
+    case 'weekly': return <WidgetHeader icon={<TrendingUp />} title={title} detail="This week">
+      <div className="weekly-chart" role="img" aria-label="Sample weekly activity chart"><div className="chart-bars">{[38, 63, 46, 85, 58, 72, 30].map((height, i) => <span key={i} style={{ height: `${height}%` }} className={i === 3 ? 'today' : ''} />)}</div><div className="chart-labels">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => <small key={i}>{day}</small>)}</div></div>
+      <span className="disclaimer">Illustrative activity · not a measured productivity score</span>
+    </WidgetHeader>;
+    case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="From your records">
+      <div className="stats-row"><div><b>{taskCount}</b><small>Tasks</small></div><div><b>{completedToday}</b><small>Done today</small></div><div><b>{doneHabits}</b><small>Habits today</small></div></div>
+    </WidgetHeader>;
+    case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Optional preview">
+      <div className="xp-line"><span className="level-badge">04</span><div><b>Steady progress</b><small>Illustrative progression only</small></div><strong>620 <small>XP</small></strong></div><div className="bar-track"><i style={{ width: '62%' }} /></div>
+      <span className="disclaimer">XP does not affect your records.</span>
+    </WidgetHeader>;
+    case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Optional preview">
+      <div className="quest-line"><span className="quest-icon"><Check size={15} /></span><span><b>Show up for today</b><small>Complete one small task</small></span><ChevronUp size={16} /></div><span className="disclaimer">Example quest · progression is not connected</span>
+    </WidgetHeader>;
+  }
+}
+
+function WidgetHeader({ icon, title, detail, children }: { icon: ReactNode; title: string; detail: string; children: ReactNode }) {
+  return <><header className="widget-header"><div className="widget-title-icon">{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
+}
+function openSummary(tasks: number, doneHabits: number, habitCount: number) {
+  if (!tasks && !habitCount) return 'Start with one small step, or shape your dashboard around your day.';
+  if (!tasks && doneHabits >= habitCount) return 'You have checked in on your habits. Take a moment to notice that.';
+  return `${tasks} ${tasks === 1 ? 'priority' : 'priorities'} to keep in view, and ${Math.max(0, habitCount - doneHabits)} habit check-ins left.`;
+}

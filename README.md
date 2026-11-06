@@ -1,0 +1,50 @@
+# Adaptive Life Platform v0.2
+
+A responsive, local-first productivity prototype built with React, TypeScript, Vite, Tailwind CSS, Zustand, Dexie/IndexedDB, Zod, React Router and Lucide.
+
+## Requirements
+
+- Node.js 20 or newer
+- npm 10 or newer
+- A modern browser with IndexedDB support
+
+## Install and run
+
+From the project directory:
+
+```bash
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite (normally `http://localhost:5173`). To validate the project:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run build` performs a TypeScript check before creating `dist/`. `npm run preview` serves that production build locally.
+
+## What works in this milestone
+
+- Responsive Today dashboard with five experience presets and an editable, separately persisted widget layout for each preset.
+- Personal dashboard layouts; add, remove, reorder, resize and reset widgets.
+- Task create, complete/reopen, edit, subtask check-off, delete and undo; task records are stored in IndexedDB.
+- Habit creation and daily check-ins with weekly targets and dated, reversible completion history.
+- Timestamp-based focus timer with pause/resume/reset, recovery after reload and completed session history. Timer elapsed time does not claim that a person concentrated.
+- Global search with `Ctrl+K` / `Cmd+K`, grouped results, keyboard navigation and Escape dismissal.
+- Quick Add dialog, Discover module hub, More navigation and local preference controls.
+- Dark, light and system themes; accent colours; density; font scaling; reduced motion; module visibility.
+- Plus Jakarta Sans and Lucide assets are bundled locally. No font or icon CDN is used.
+
+## Data and privacy
+
+This prototype stores its records in browser IndexedDB. It has no backend, account, cloud synchronization, AI service or production notifications. Clearing browser site data removes local records. The sidebar’s “Saved on this device” status is real local-only status, not simulated synchronization.
+
+## Documentation
+
+- [Architecture](./docs/ARCHITECTURE.md)
+- [Migration from v0.1](./docs/MIGRATION_FROM_V0.1.md)
+- [Known limitations and next steps](./docs/KNOWN_LIMITATIONS.md)
