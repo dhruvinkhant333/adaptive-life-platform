@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { FocusSession, Habit, HabitLog, Layout, Preferences, Task } from './schemas';
+import type { FocusSession, Habit, HabitLog, Layout, Preferences, Project, Task } from './schemas';
 
 /**
  * Migration strategy: never edit a released version. To change a schema, add
@@ -13,6 +13,7 @@ export class AppDB extends Dexie {
   focusSessions!: Table<FocusSession, string>;
   preferences!: Table<Preferences, string>;
   layouts!: Table<Layout, string>;
+  projects!: Table<Project, string>;
 
   constructor(name = 'adaptive-life') {
     super(name);
@@ -35,6 +36,22 @@ export class AppDB extends Dexie {
       transaction.table('focusSessions').toCollection().modify((session: Record<string, unknown>) => {
         session.linkedTaskId ??= null;
         session.subjectId ??= null;
+      }),
+    );
+    this.version(3).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+    }).upgrade((transaction) =>
+      transaction.table('tasks').toCollection().modify((task: Record<string, unknown>) => {
+        task.projectId ??= null;
+        task.startDate ??= null;
+        task.description ??= '';
+        task.tags ??= [];
       }),
     );
   }

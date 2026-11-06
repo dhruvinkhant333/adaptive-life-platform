@@ -9,7 +9,7 @@ import { createSession } from '../utils/timer';
 
 const task = (id: string, dueDate: string | null, status: Task['status'], completedAt: number | null = null): Task => ({
   id, title: id, priority: 'medium', category: 'personal', dueDate, status, completedAt,
-  subtasks: [], createdAt: 1, updatedAt: 1,
+  subtasks: [], createdAt: 1, updatedAt: 1, projectId: null, startDate: null, description: '', tags: [],
 });
 
 describe('date validation', () => {
@@ -80,7 +80,7 @@ describe('local JSON backup', () => {
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     await source.preferences.save({ theme: 'light', preset: 'academic' });
     const backup = await source.backup.exportData();
-    expect(BackupFileSchema.parse(backup)).toMatchObject({ format: 'adaptive-life-platform-backup', version: 1 });
+    expect(BackupFileSchema.parse(backup)).toMatchObject({ format: 'adaptive-life-platform-backup', version: 2 });
     expect(backup.data.tasks[0].title).toBe('Backup task');
 
     const target = createRepositories(new AppDB(`backup-target-${Math.random()}`));

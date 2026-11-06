@@ -10,7 +10,7 @@ npm test
 npm run build
 ```
 
-Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion, dated habit logs, focus recovery, preference/layout persistence, preset isolation, search, backup validation/import and database migration.
+Vitest uses `fake-indexeddb` for isolated IndexedDB repository tests, including task creation/completion, dated habit logs, focus recovery, preference/layout persistence, preset isolation, search, project validation and repository operations, version 2-to-3 migration, and version 1/2 backup compatibility.
 
 ## Browser journeys
 

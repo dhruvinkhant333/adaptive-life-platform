@@ -2,6 +2,7 @@
 
 - The supplied `Adaptive Life Platform v0.1.html` file was not present in the workspace at migration time. The v0.2 UI follows the supplied design brief and the existing tokens/data model; prototype-specific copy and interactions could not be compared directly.
 - Discover modules for academics, progress/reflection, community, progression and integrations are honest previews, not complete implementations. Academic and schedule widget content is illustrative sample data.
+- The v0.3 data foundation stores and validates projects and extended task fields, but project management and the new task metadata do not yet have user-facing UI.
 - Account services, cloud sync, production notifications, AI, OS widgets and a marketplace are not implemented. Data remains in this browser’s IndexedDB.
 - This is not a complete PWA/offline installation. Although application code, fonts and icons are locally bundled and persisted records remain in IndexedDB, there is no service worker, install manifest, offline route fallback or background synchronization. A future PWA milestone should implement these and verify install/reload/offline scenarios before claiming offline readiness.
 - The automated suite covers domain/repository operations, v1-to-v2 migration, date validation, backup validation/import, search, timer recovery, preset isolation and browser journeys on desktop Chromium and mobile Chromium. Screen-reader, cross-browser and visual regression tests are still needed.
