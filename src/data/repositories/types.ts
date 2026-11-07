@@ -1,6 +1,7 @@
 import type {
   FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
   Project, ProjectInput, ProjectUpdate, Routine, RoutineInput, RoutineItem, RoutineUpdate, Task, TaskInput,
+  PersonalEvent, PersonalEventInput, PersonalEventUpdate,
 } from '../schemas';
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
@@ -61,6 +62,15 @@ export interface HabitLogRepository {
   /** Sets a dated check-in directly; false removes that date's log. */
   setForDate(habitId: string, date: string, checked: boolean): Promise<boolean>;
 }
+export interface PersonalEventRepository {
+  create(input: PersonalEventInput): Promise<PersonalEvent>;
+  get(id: string): Promise<PersonalEvent | undefined>;
+  list(): Promise<PersonalEvent[]>;
+  /** Inclusive date range; recurring events remain a single stored record. */
+  listWithin(fromDate: string, toDate: string): Promise<PersonalEvent[]>;
+  update(id: string, patch: PersonalEventUpdate): Promise<PersonalEvent>;
+  delete(id: string): Promise<void>;
+}
 export interface FocusSessionRepository {
   save(session: FocusSession): Promise<void>;
   getActive(): Promise<FocusSession | undefined>;
@@ -87,6 +97,7 @@ export interface Repositories {
   habits: HabitRepository;
   habitSchedules: HabitScheduleRepository;
   routines: RoutineRepository;
+  personalEvents: PersonalEventRepository;
   habitLogs: HabitLogRepository;
   focus: FocusSessionRepository;
   preferences: PreferenceRepository;

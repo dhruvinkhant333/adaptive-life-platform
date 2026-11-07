@@ -310,7 +310,7 @@ describe('project and task data foundation', () => {
     const savedLayout = await source.layouts.get(layout.id);
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      version: 6,
+      version: 7,
       data: {
         projects: [expect.objectContaining({ id: project.id, status: 'archived' })],
         tasks: [expect.objectContaining({

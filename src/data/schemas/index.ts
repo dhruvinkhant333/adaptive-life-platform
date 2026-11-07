@@ -142,6 +142,140 @@ export const HabitUpdateSchema = z.object({
 /** One record per habit per calendar day. Progress is always derived from these. */
 export const HabitLogSchema = z.object({ id: z.string(), habitId: z.string(), date: DateKeySchema, createdAt: z.number() });
 
+export const PersonalEventCategorySchema = z.enum([
+  'birthday', 'anniversary', 'appointment', 'meeting', 'travel', 'celebration', 'personal', 'other',
+]);
+export const PersonalEventRecurrenceSchema = z.object({
+  type: z.literal('yearly'),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+  leapDayPolicy: z.literal('february28').default('february28'),
+}).superRefine((rule, context) => {
+  const date = DateKeySchema.safeParse(`2000-${String(rule.month).padStart(2, '0')}-${String(rule.day).padStart(2, '0')}`);
+  if (!date.success) context.addIssue({ code: 'custom', message: 'Recurrence must use a real month/day combination', path: ['day'] });
+});
+const PersonalEventCommonShape = {
+  id: z.string().trim().min(1),
+  title: z.string().trim().min(1, 'Title is required').max(200),
+  description: z.string().trim().max(5000).default(''),
+  category: PersonalEventCategorySchema,
+  location: z.string().trim().max(500).nullable().default(null),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().default(null),
+  reminderOffsets: z.array(z.number().int().min(1).max(525600)).max(10).default([])
+    .refine((offsets) => new Set(offsets).size === offsets.length, 'Reminder offsets must be unique'),
+  recurrence: PersonalEventRecurrenceSchema.nullable().default(null),
+  createdAt: z.number().nonnegative(),
+  updatedAt: z.number().nonnegative(),
+};
+const PersonalEventInputCommonShape = {
+  title: PersonalEventCommonShape.title,
+  description: PersonalEventCommonShape.description,
+  category: PersonalEventCommonShape.category,
+  location: PersonalEventCommonShape.location,
+  color: PersonalEventCommonShape.color,
+  reminderOffsets: PersonalEventCommonShape.reminderOffsets,
+  recurrence: PersonalEventCommonShape.recurrence,
+};
+const PersonalEventAllDaySchema = z.object({
+  ...PersonalEventCommonShape,
+  type: z.literal('allDay'),
+  startDate: DateKeySchema,
+  endDate: DateKeySchema,
+}).superRefine((event, context) => {
+  if (event.endDate < event.startDate) {
+    context.addIssue({ code: 'custom', message: 'Event end date must be on or after its start date', path: ['endDate'] });
+  }
+  if (event.recurrence && (event.category !== 'birthday' && event.category !== 'anniversary')) {
+    context.addIssue({ code: 'custom', message: 'Yearly recurrence is supported for birthdays and anniversaries', path: ['recurrence'] });
+  }
+  if (event.recurrence && (Number(event.startDate.slice(5, 7)) !== event.recurrence.month
+    || Number(event.startDate.slice(8, 10)) !== event.recurrence.day)) {
+    context.addIssue({ code: 'custom', message: 'Yearly recurrence must match the event start month and day', path: ['recurrence'] });
+  }
+});
+const PersonalEventTimedSchema = z.object({
+  ...PersonalEventCommonShape,
+  type: z.literal('timed'),
+  startDate: DateKeySchema,
+  endDate: DateKeySchema,
+  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:mm'),
+  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:mm'),
+  timeZone: z.string().min(1),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+}).superRefine((event, context) => {
+  if (event.endDate < event.startDate) {
+    context.addIssue({ code: 'custom', message: 'Event end date must be on or after its start date', path: ['endDate'] });
+  }
+  if (Date.parse(event.endAt) <= Date.parse(event.startAt)) {
+    context.addIssue({ code: 'custom', message: 'Timed event end must follow its start', path: ['endAt'] });
+  }
+  if (event.recurrence) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Yearly recurrence is supported only for all-day birthdays and anniversaries',
+      path: ['recurrence'],
+    });
+  }
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: event.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+  } catch {
+    context.addIssue({ code: 'custom', message: 'Enter a valid IANA time-zone identifier', path: ['timeZone'] });
+    return;
+  }
+  const matchesLocalTime = (instant: string, date: string, time: string) => {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day}` === date && `${parts.hour}:${parts.minute}` === time;
+  };
+  if (!matchesLocalTime(event.startAt, event.startDate, event.startTime)) {
+    context.addIssue({ code: 'custom', message: 'Start instant must match its local date and time in the selected time zone', path: ['startAt'] });
+  }
+  if (!matchesLocalTime(event.endAt, event.endDate, event.endTime)) {
+    context.addIssue({ code: 'custom', message: 'End instant must match its local date and time in the selected time zone', path: ['endAt'] });
+  }
+});
+export const PersonalEventSchema = z.discriminatedUnion('type', [
+  PersonalEventAllDaySchema, PersonalEventTimedSchema,
+]);
+export const PersonalEventInputSchema = z.discriminatedUnion('type', [
+  z.object({
+    ...PersonalEventInputCommonShape, type: z.literal('allDay'), startDate: DateKeySchema, endDate: DateKeySchema,
+  }),
+  z.object({
+    ...PersonalEventInputCommonShape, type: z.literal('timed'), startDate: DateKeySchema, endDate: DateKeySchema,
+    recurrence: z.null().default(null),
+    startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:mm'),
+    endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:mm'),
+    timeZone: z.string().min(1), startAt: z.string().datetime(), endAt: z.string().datetime(),
+  }),
+]);
+export const PersonalEventUpdateSchema = z.object({
+  title: PersonalEventAllDaySchema.shape.title.optional(),
+  description: PersonalEventAllDaySchema.shape.description.optional(),
+  category: PersonalEventCategorySchema.optional(),
+  type: z.enum(['allDay', 'timed']).optional(),
+  startDate: DateKeySchema.optional(),
+  endDate: DateKeySchema.optional(),
+  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
+  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
+  timeZone: z.string().min(1).optional(),
+  startAt: z.string().datetime().optional(),
+  endAt: z.string().datetime().optional(),
+  location: z.string().trim().max(500).nullable().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  reminderOffsets: PersonalEventAllDaySchema.shape.reminderOffsets.optional(),
+  recurrence: PersonalEventRecurrenceSchema.nullable().optional(),
+}).strict()
+  .refine((patch) => Object.keys(patch).length > 0, 'At least one event field is required')
+  .refine((patch) => patch.recurrence == null || patch.type === 'allDay', {
+    message: 'Yearly recurrence updates must explicitly target an all-day event',
+    path: ['recurrence'],
+  });
+
 export const RoutineSchema = z.object({
   id: z.string().trim().min(1),
   name: z.string().trim().min(1).max(100),
@@ -226,6 +360,10 @@ export type ProjectUpdate = z.input<typeof ProjectUpdateSchema>;
 export type Habit = z.infer<typeof HabitSchema>;
 export type HabitInput = z.input<typeof HabitInputSchema>;
 export type HabitLog = z.infer<typeof HabitLogSchema>;
+export type PersonalEvent = z.infer<typeof PersonalEventSchema>;
+export type PersonalEventInput = z.input<typeof PersonalEventInputSchema>;
+export type PersonalEventUpdate = z.input<typeof PersonalEventUpdateSchema>;
+export type PersonalEventRecurrence = z.infer<typeof PersonalEventRecurrenceSchema>;
 export type HabitSchedule = z.infer<typeof HabitScheduleSchema>;
 export type HabitScheduleRule = z.infer<typeof HabitScheduleRuleSchema>;
 export type HabitUpdate = z.input<typeof HabitUpdateSchema>;

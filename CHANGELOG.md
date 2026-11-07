@@ -6,6 +6,7 @@
 - Added habit lifecycle and historical check-in repository operations, plus optional flexible and ordered routines referencing shared habits.
 - Added habit management for scheduled check-ins, metadata and schedule editing, future schedule previews, archive/restore, and schedule-aware weekly progress.
 - Advanced local backup export to v6 with schedule and routine records while retaining v1-v5 import compatibility.
+- Added the personal events data foundation with validated all-day/timed records, yearly birthday and anniversary occurrences, Dexie v7 storage, and v7 backups that continue importing v1-v6.
 
 ## 0.3.0
 

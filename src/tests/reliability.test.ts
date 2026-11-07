@@ -81,7 +81,7 @@ describe('local JSON backup', () => {
     await source.preferences.save({ theme: 'light', preset: 'academic', showCompletedTasks: true, showCompletedByContext: { allTasks: true } });
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      format: 'adaptive-life-platform-backup', version: 6,
+      format: 'adaptive-life-platform-backup', version: 7,
       data: { habitSchedules: [expect.objectContaining({ habitId: habit.id, type: 'daily' })] },
     });
     expect(backup.data.tasks[0].title).toBe('Backup task');

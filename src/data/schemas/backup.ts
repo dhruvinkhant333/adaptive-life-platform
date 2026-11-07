@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import {
   FocusSessionSchema, HabitLogSchema, HabitScheduleSchema, HabitSchema, LayoutSchema, PreferencesSchema,
-  ProjectSchema, RoutineItemSchema, RoutineSchema, TaskSchema, TaskV1Schema,
+  PersonalEventSchema, ProjectSchema, RoutineItemSchema, RoutineSchema, TaskSchema, TaskV1Schema,
 } from './index';
 
 export const BACKUP_FORMAT = 'adaptive-life-platform-backup';
-export const BACKUP_VERSION = 6;
+export const BACKUP_VERSION = 7;
 
 const LegacyPreferencesSchema = PreferencesSchema.omit({ showCompletedTasks: true, showCompletedByContext: true });
 const PreferencesV4Schema = PreferencesSchema.omit({ showCompletedByContext: true });
@@ -81,13 +81,22 @@ export const BackupFileV5Schema = z.object({
   data: BackupDataV5Schema,
 });
 
-export const BackupDataSchema = z.object({
+export const BackupDataV6Schema = z.object({
   ...BackupDataV2Schema.shape,
   habits: z.array(HabitSchema),
   preferences: z.array(PreferencesSchema).max(1),
   habitSchedules: z.array(HabitScheduleSchema),
   routines: z.array(RoutineSchema),
   routineItems: z.array(RoutineItemSchema),
+});
+export const BackupFileV6Schema = z.object({
+  format: z.literal(BACKUP_FORMAT),
+  version: z.literal(6),
+  exportedAt: z.string().datetime(),
+  data: BackupDataV6Schema,
+});
+export const BackupDataSchema = BackupDataV6Schema.extend({
+  personalEvents: z.array(PersonalEventSchema),
 });
 export const BackupFileSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
@@ -96,7 +105,8 @@ export const BackupFileSchema = z.object({
   data: BackupDataSchema,
 });
 export const BackupImportFileSchema = z.discriminatedUnion('version', [
-  BackupFileV1Schema, BackupFileV2Schema, BackupFileV3Schema, BackupFileV4Schema, BackupFileV5Schema, BackupFileSchema,
+  BackupFileV1Schema, BackupFileV2Schema, BackupFileV3Schema, BackupFileV4Schema, BackupFileV5Schema,
+  BackupFileV6Schema, BackupFileSchema,
 ]);
 
 export type BackupDataV1 = z.infer<typeof BackupDataV1Schema>;
@@ -104,12 +114,14 @@ export type BackupDataV2 = z.infer<typeof BackupDataV2Schema>;
 export type BackupDataV3 = z.infer<typeof BackupDataV3Schema>;
 export type BackupDataV4 = z.infer<typeof BackupDataV4Schema>;
 export type BackupDataV5 = z.infer<typeof BackupDataV5Schema>;
+export type BackupDataV6 = z.infer<typeof BackupDataV6Schema>;
 export type BackupData = z.infer<typeof BackupDataSchema>;
 export type BackupFileV1 = z.infer<typeof BackupFileV1Schema>;
 export type BackupFileV2 = z.infer<typeof BackupFileV2Schema>;
 export type BackupFileV3 = z.infer<typeof BackupFileV3Schema>;
 export type BackupFileV4 = z.infer<typeof BackupFileV4Schema>;
 export type BackupFileV5 = z.infer<typeof BackupFileV5Schema>;
+export type BackupFileV6 = z.infer<typeof BackupFileV6Schema>;
 export type BackupFile = z.infer<typeof BackupFileSchema>;
 export type BackupImportFile = z.infer<typeof BackupImportFileSchema>;
 
@@ -121,6 +133,7 @@ export const BackupCountsSchema = z.object({
   habitSchedules: z.number().int().nonnegative(),
   routines: z.number().int().nonnegative(),
   routineItems: z.number().int().nonnegative(),
+  personalEvents: z.number().int().nonnegative(),
   focusSessions: z.number().int().nonnegative(),
   preferences: z.number().int().nonnegative(),
   layouts: z.number().int().nonnegative(),

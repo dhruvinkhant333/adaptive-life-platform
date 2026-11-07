@@ -189,7 +189,7 @@ describe('backup compatibility for planning state', () => {
     const habit = await source.habits.create({ name: 'Read' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     const exported = await source.backup.exportData();
-    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 6, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
+    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 7, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
 
     const { tasks: oldTasks, ...data } = exported.data;
     const v2 = {
@@ -237,7 +237,7 @@ describe('backup compatibility for planning state', () => {
       showCompletedByContext: { allTasks: false, 'project:alpha': true, today: true },
     });
     const current = await source.backup.exportData();
-    expect(current.version).toBe(6);
+    expect(current.version).toBe(7);
     const { showCompletedByContext: _contextPreferences, ...v4Preferences } = current.data.preferences[0];
     const v4 = { ...current, version: 4 as const, data: { ...current.data, preferences: [v4Preferences] } };
     const legacyTarget = fresh();

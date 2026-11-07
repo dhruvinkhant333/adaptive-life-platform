@@ -2,8 +2,9 @@ import { AppDB } from '../db';
 import {
   DateKeySchema, FocusSessionSchema, HabitInputSchema, HabitLogSchema, HabitScheduleSchema,
   HabitSchema, HabitUpdateSchema, LayoutSchema, PreferencesSchema, ProjectInputSchema, ProjectSchema,
-  ProjectUpdateSchema, RoutineInputSchema, RoutineItemSchema, RoutineSchema, RoutineUpdateSchema, TaskInputSchema,
-  TaskSchema, type HabitSchedule, type HabitScheduleRule, type Preferences, type Project, type Task,
+  PersonalEventInputSchema, PersonalEventSchema, PersonalEventUpdateSchema, ProjectUpdateSchema,
+  RoutineInputSchema, RoutineItemSchema, RoutineSchema, RoutineUpdateSchema, TaskInputSchema,
+  TaskSchema, type HabitSchedule, type HabitScheduleRule, type PersonalEvent, type Preferences, type Project, type Task,
 } from '../schemas';
 import {
   BACKUP_FORMAT, BACKUP_VERSION, BackupFileSchema, BackupDataSchema, BackupImportFileSchema,
@@ -12,6 +13,7 @@ import {
 import { newId } from '../../utils/id';
 import { addDays, toDateKey } from '../../utils/dates';
 import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, legacyHabitSchedule, validateHabitScheduleHistory } from '../../utils/habitSchedules';
+import { personalEventOccursWithin } from '../../utils/personalEvents';
 import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -122,27 +124,32 @@ export function createRepositories(db: AppDB): Repositories {
     habitSchedules: await db.habitSchedules.toArray(),
     routines: await db.routines.toArray(),
     routineItems: await db.routineItems.toArray(),
+    personalEvents: await db.personalEvents.toArray(),
   });
   const createImportPlan = async (data: BackupData): Promise<{ report: ImportReport; rows: BackupData }> => {
-    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts] = await Promise.all([
+    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts, existingPersonalEvents] = await Promise.all([
       db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.habitSchedules.toArray(),
       db.routines.toArray(), db.routineItems.toArray(), db.focusSessions.toArray(), db.preferences.toArray(), db.layouts.toArray(),
+      db.personalEvents.toArray(),
     ]);
     const idSet = (records: readonly { id: string }[]) => new Set(records.map((record) => record.id));
     const existing = {
       tasks: idSet(existingTasks), projects: idSet(existingProjects), habits: idSet(existingHabits), habitLogs: idSet(existingLogs),
       habitSchedules: idSet(existingSchedules), routines: idSet(existingRoutines), routineItems: idSet(existingRoutineItems),
       focusSessions: idSet(existingFocus), preferences: idSet(existingPreferences), layouts: idSet(existingLayouts),
+      personalEvents: idSet(existingPersonalEvents),
     };
     const seen: Record<keyof BackupData, Set<string>> = {
       tasks: new Set(), projects: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
       habitSchedules: new Set(), routines: new Set(), routineItems: new Set(), preferences: new Set(), layouts: new Set(),
+      personalEvents: new Set(),
     };
     const added = zeroCounts(), skippedDuplicates = zeroCounts(), skippedReferences = zeroCounts();
     const skippedConflicts = zeroCounts();
     const rows: BackupData = {
       tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [],
       habitSchedules: [], routines: [], routineItems: [],
+      personalEvents: [],
     };
     const importRows = <K extends keyof BackupData>(key: K, referencesExist: (row: BackupData[K][number]) => boolean = () => true) => {
       for (const row of data[key]) {
@@ -248,6 +255,7 @@ export function createRepositories(db: AppDB): Repositories {
     }
     importRows('preferences');
     importRows('layouts');
+    importRows('personalEvents');
     return { report: { added, skippedDuplicates, skippedReferences, skippedConflicts }, rows };
   };
 
@@ -479,6 +487,48 @@ export function createRepositories(db: AppDB): Repositories {
         return reordered;
       }),
     },
+    personalEvents: {
+      create: async (input) => {
+        const parsed = PersonalEventInputSchema.parse(input);
+        const now = Date.now();
+        const event = PersonalEventSchema.parse({ ...parsed, id: newId(), createdAt: now, updatedAt: now });
+        await db.personalEvents.add(event);
+        return event;
+      },
+      get: async (id) => {
+        const row = await db.personalEvents.get(id);
+        return row ? PersonalEventSchema.parse(row) : undefined;
+      },
+      list: async () => (await db.personalEvents.toArray()).map((row) => PersonalEventSchema.parse(row))
+        .sort(comparePersonalEvents),
+      listWithin: async (fromDate, toDate) => {
+        const from = DateKeySchema.parse(fromDate);
+        const to = DateKeySchema.parse(toDate);
+        if (from > to) throw new Error('Event range start must not follow its end.');
+        const [startsInRange, overlapsRangeStart, recurring] = await Promise.all([
+          db.personalEvents.where('startDate').between(from, to, true, true).toArray(),
+          db.personalEvents.where('endDate').aboveOrEqual(from).toArray()
+            .then((rows) => rows.filter((row) => row.startDate < from)),
+          db.personalEvents.where('recurrence.type').equals('yearly').toArray(),
+        ]);
+        const candidates = new Map<string, PersonalEvent>();
+        for (const row of [...startsInRange, ...overlapsRangeStart, ...recurring]) {
+          if (row.startDate <= to) candidates.set(row.id, PersonalEventSchema.parse(row));
+        }
+        return [...candidates.values()].filter((event) => personalEventOccursWithin(event, from, to))
+          .sort(comparePersonalEvents);
+      },
+      update: async (id, patch) => db.transaction('rw', db.personalEvents, async () => {
+        const changes = PersonalEventUpdateSchema.parse(patch);
+        const row = await db.personalEvents.get(id);
+        if (!row) throw new Error(`Personal event not found: ${id}`);
+        const current = PersonalEventSchema.parse(row);
+        const updated = PersonalEventSchema.parse({ ...current, ...changes, updatedAt: Date.now() });
+        await db.personalEvents.put(updated);
+        return updated;
+      }),
+      delete: (id) => db.personalEvents.delete(id),
+    },
     habitLogs: {
       listBetween: async (from, to) => {
         const start = DateKeySchema.parse(from);
@@ -550,7 +600,7 @@ export function createRepositories(db: AppDB): Repositories {
         const data = parseBackupData(input);
         return db.transaction('rw', [
           db.tasks, db.projects, db.habits, db.habitLogs, db.habitSchedules, db.routines, db.routineItems,
-          db.focusSessions, db.preferences, db.layouts,
+          db.focusSessions, db.preferences, db.layouts, db.personalEvents,
         ], async () => {
           const { report, rows } = await createImportPlan(data);
           await db.projects.bulkAdd(rows.projects);
@@ -563,6 +613,7 @@ export function createRepositories(db: AppDB): Repositories {
           await db.focusSessions.bulkAdd(rows.focusSessions);
           await db.preferences.bulkAdd(rows.preferences);
           await db.layouts.bulkAdd(rows.layouts);
+          await db.personalEvents.bulkAdd(rows.personalEvents);
           return report;
         });
       },
@@ -572,7 +623,8 @@ export function createRepositories(db: AppDB): Repositories {
 
 function parseBackupData(input: unknown): BackupData {
   const backup = BackupImportFileSchema.parse(input);
-  if (backup.version === 6) return backup.data;
+  if (backup.version === 7) return backup.data;
+  if (backup.version === 6) return BackupDataSchema.parse({ ...backup.data, personalEvents: [] });
   const data = backup.data;
   const taskRecords = backup.version === 1
     ? data.tasks.map((task) => ({
@@ -604,12 +656,19 @@ function parseBackupData(input: unknown): BackupData {
     habitSchedules: schedules,
     routines: [],
     routineItems: [],
+    personalEvents: [],
   });
 }
 
 function zeroCounts(): BackupCounts {
   return {
     tasks: 0, projects: 0, habits: 0, habitLogs: 0, habitSchedules: 0, routines: 0, routineItems: 0,
-    focusSessions: 0, preferences: 0, layouts: 0,
+    focusSessions: 0, preferences: 0, layouts: 0, personalEvents: 0,
   };
+}
+
+function comparePersonalEvents(left: PersonalEvent, right: PersonalEvent): number {
+  return left.startDate.localeCompare(right.startDate)
+    || (left.type === 'timed' ? left.startAt : '').localeCompare(right.type === 'timed' ? right.startAt : '')
+    || left.title.localeCompare(right.title);
 }

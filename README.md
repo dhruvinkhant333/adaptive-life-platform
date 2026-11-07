@@ -51,7 +51,7 @@ The browser suite starts its own Vite server on `127.0.0.1:4173`.
 - Dark, light and system themes; accent colours; density; font scaling; reduced motion; module visibility.
 - Date-correct planning progress, including start-date scheduling, overdue and undated tasks.
 - Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting; backup versions 1 through 5 remain importable.
-- Focus sessions can optionally link to tasks; existing IndexedDB data migrates through schema version 6 without changing task, habit or log IDs.
+- Focus sessions can optionally link to tasks; existing IndexedDB data migrates through schema version 7 without changing task, habit or log IDs. Personal events are stored locally with inclusive date ranges, validated time-zone-aware timed records, and on-demand yearly birthday/anniversary occurrences; reminders are preferences only and do not send notifications.
 - Plus Jakarta Sans and Lucide assets are bundled locally. No font or icon CDN is used.
 
 ## Data and privacy
