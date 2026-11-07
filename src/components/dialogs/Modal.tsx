@@ -23,7 +23,6 @@ export function Modal({ title, open, onClose, children, className = '' }: ModalP
       ref={ref}
       className={`modal ${className}`}
       aria-labelledby={titleId}
-      onClose={onClose}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
     >

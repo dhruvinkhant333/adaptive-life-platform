@@ -219,6 +219,37 @@ test('Today keeps focus markers inside the same task list and shares them across
   await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
 });
 
+test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
+  const openQuickAdd = async () => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    return page.getByRole('dialog', { name: 'Quick Add task' });
+  };
+
+  let dialog = await openQuickAdd();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(dialog).not.toBeVisible();
+
+  dialog = await openQuickAdd();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+
+  dialog = await openQuickAdd();
+  await page.mouse.click(1, 1);
+  await expect(dialog).not.toBeVisible();
+
+  for (const title of ['Repeated Quick Add A', 'Repeated Quick Add B']) {
+    dialog = await openQuickAdd();
+    await dialog.getByLabel('Task title').fill(title);
+    await dialog.getByRole('button', { name: 'Create task' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Task created successfully.');
+  }
+  await page.goto('/plan');
+  const allTasks = page.locator('.full-task-list');
+  await expect(allTasks.getByText('Repeated Quick Add A', { exact: true })).toBeVisible();
+  await expect(allTasks.getByText('Repeated Quick Add B', { exact: true })).toBeVisible();
+});
+
 test('task details show current timestamps and Focus setup controls align responsively', async ({ page }) => {
   await expect(page.getByRole('progressbar', { name: 'Today’s task completion' })).toHaveCount(0);
   const today = await page.evaluate(() => {
@@ -355,7 +386,7 @@ test('capture an Inbox task, organize it into a project, and see it on Today', a
   await page.getByRole('button', { name: 'Add to plan' }).click();
   await expect(page.getByRole('status')).toContainText('Task added to your plan.');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tasks for today' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Plan a review session' })).toBeVisible();
 });
 

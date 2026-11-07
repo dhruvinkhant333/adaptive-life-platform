@@ -109,6 +109,8 @@ describe('persistence across reload', () => {
     db.close();
     const reloaded = createRepositories(new AppDB(name));
     expect(await reloaded.preferences.get()).toMatchObject({ preset: 'analyst', todayFocus: { date: '2026-11-09', taskIds: ['task-a', 'task-b'] } });
-    await expect(reloaded.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } })).rejects.toThrow();
+    await reloaded.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } });
+    expect(await reloaded.preferences.get()).toMatchObject({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } });
+    await expect(reloaded.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'a', 'd'] } })).rejects.toThrow();
   });
 });
