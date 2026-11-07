@@ -16,20 +16,14 @@ const task = (id: string, updates: Partial<Task> = {}): Task => ({
 });
 
 describe('Today’s Focus selections', () => {
-  it('allows up to three unique open planned tasks in user order and supports removal and replacement', () => {
-    const candidates = [task('one'), task('two'), task('three'), task('four')];
+  it('marks any number of unique open planned tasks in user order and supports removal', () => {
+    const candidates = ['one', 'two', 'three', 'four', 'five'].map((id) => task(id));
     let focus = focusForDate(null, '2026-11-09');
-    for (const [index, item] of candidates.slice(0, 3).entries()) {
-      focus = toggleFocusTask(focus, item, true);
-      expect(focus.taskIds).toHaveLength(index + 1);
-    }
-    expect(focus.taskIds).toEqual(['one', 'two', 'three']);
+    for (const item of candidates) focus = toggleFocusTask(focus, item, true);
+    expect(focus.taskIds).toEqual(['one', 'two', 'three', 'four', 'five']);
     expect(toggleFocusTask(focus, candidates[0], true)).toBe(focus);
-    expect(toggleFocusTask({ date: focus.date, taskIds: ['one', 'two'] }, candidates[0], true).taskIds).toEqual(['one', 'two']);
-    expect(toggleFocusTask(focus, candidates[3], true)).toEqual(focus);
     focus = toggleFocusTask(focus, candidates[1], false);
-    focus = toggleFocusTask(focus, candidates[3], true);
-    expect(focus.taskIds).toEqual(['one', 'three', 'four']);
+    expect(focus.taskIds).toEqual(['one', 'three', 'four', 'five']);
   });
 
   it('rejects Inbox and completed additions, resets on date change, retains completed selections and ignores stale IDs', () => {
@@ -42,12 +36,15 @@ describe('Today’s Focus selections', () => {
     expect(resolveFocusTasks(focus, [task('kept', { status: 'done', completedAt: 4 })])).toMatchObject([{ id: 'kept', status: 'done' }]);
   });
 
-  it('validates a maximum of three persisted selections', () => {
-    expect(() => focusForDate({ date: '2026-11-09', taskIds: ['1', '2', '3', '4'] }, '2026-11-09'))
-      .not.toThrow();
-    expect(focusForDate({ date: '2026-11-09', taskIds: ['1', '2', '3', '4'] }, '2026-11-09').taskIds).toHaveLength(3);
-    expect(() => PreferencesSchema.parse({ ...DEFAULT_PREFERENCES, todayFocus: { date: '2026-11-09', taskIds: ['a', 'a'] } })).toThrow();
-    expect(() => PreferencesSchema.parse({ ...DEFAULT_PREFERENCES, todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } })).toThrow();
+  it('preserves any number of unique persisted markers without imposing an arbitrary cap', () => {
+    const taskIds = ['a', 'b', 'c', 'd', 'e'];
+    expect(focusForDate({ date: '2026-11-09', taskIds }, '2026-11-09').taskIds).toEqual(taskIds);
+    expect(PreferencesSchema.parse({
+      ...DEFAULT_PREFERENCES, todayFocus: { date: '2026-11-09', taskIds },
+    }).todayFocus?.taskIds).toEqual(taskIds);
+    expect(() => PreferencesSchema.parse({
+      ...DEFAULT_PREFERENCES, todayFocus: { date: '2026-11-09', taskIds: ['a', 'a'] },
+    })).toThrow();
   });
 });
 

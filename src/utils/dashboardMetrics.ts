@@ -4,14 +4,14 @@ import { addDays, toDateKey, weekStartDateKey } from './dates';
 export type TodayFocus = { date: string; taskIds: string[] };
 
 export function focusForDate(focus: TodayFocus | null | undefined, date: string): TodayFocus {
-  return focus?.date === date ? { date, taskIds: [...new Set(focus.taskIds)].slice(0, 3) } : { date, taskIds: [] };
+  return focus?.date === date ? { date, taskIds: [...new Set(focus.taskIds)] } : { date, taskIds: [] };
 }
 
 export function toggleFocusTask(focus: TodayFocus, task: Task, selected: boolean): TodayFocus {
   if (selected && focus.taskIds.includes(task.id)) return focus;
   const ids = focus.taskIds.filter((id) => id !== task.id);
   if (!selected) return { ...focus, taskIds: ids };
-  if (task.status !== 'open' || task.planningStatus !== 'planned' || ids.length >= 3) return focus;
+  if (task.status !== 'open' || task.planningStatus !== 'planned') return focus;
   return { ...focus, taskIds: [...ids, task.id] };
 }
 

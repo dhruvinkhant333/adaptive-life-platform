@@ -31,16 +31,20 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const savedFocus = focusForDate(data.preferences.todayFocus, todayKey);
   const focusedTasks = resolveFocusTasks(savedFocus, tasks);
   const todayFocus = { ...savedFocus, taskIds: focusedTasks.map((task) => task.id) };
-  const focusedIds = new Set(focusedTasks.map((task) => task.id));
-  const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday).filter((task) => !focusedIds.has(task.id)), [showCompletedToday, tasks, todayKey, data.preferences.todayFocus]);
+  const focusedIds = new Set(todayFocus.taskIds);
+  const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday), [showCompletedToday, tasks, todayKey]);
   const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
   const todayHabits = data.habits.filter((habit) => habitIsScheduledOnDate(habit.id, data.habitSchedules, todayKey) && habitScheduleForDate(habit.id, data.habitSchedules, todayKey)?.type !== 'weeklyTarget');
   const doneHabits = todayHabits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
   const weeklyTasks = useMemo(() => completedTasksThisWeek(tasks), [tasks, todayKey]);
   const flexibleHabits = data.habits.filter((habit) => habitScheduleForDate(habit.id, data.habitSchedules, todayKey)?.type === 'weeklyTarget');
-  const setFocus = async (next: typeof todayFocus) => {
-    try { await data.updatePreferences({ todayFocus: next }); }
-    catch (error) { data.showError(error instanceof Error ? error.message : 'Today’s Focus could not be saved.'); }
+  const toggleTodayFocus = (taskId: string) => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const next = toggleFocusTask(todayFocus, task, !focusedIds.has(taskId));
+    void data.updatePreferences({ todayFocus: next }).catch((error) =>
+      data.showError(error instanceof Error ? error.message : 'Focus marker could not be saved.'),
+    );
   };
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
@@ -82,12 +86,12 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       </div>
     </div>
 
-    <TodayFocusPanel tasks={focusedTasks} candidates={tasks.filter((task) => task.status === 'open' && task.planningStatus === 'planned' && !todayFocus.taskIds.includes(task.id))} onRemove={(id) => { void setFocus({ ...todayFocus, taskIds: todayFocus.taskIds.filter((taskId) => taskId !== id) }); }} onAdd={(id) => { const task = tasks.find((item) => item.id === id); if (task) void setFocus(toggleFocusTask(todayFocus, task, true)); }} />
     <TodayPlanCard
       tasks={todayVisibleTasks}
-      total={taskProgress.scheduledToday.filter((task) => !focusedIds.has(task.id)).length}
-      completed={taskProgress.completedScheduledToday.filter((task) => !focusedIds.has(task.id)).length}
+      total={taskProgress.scheduledToday.length}
+      completed={taskProgress.completedScheduledToday.length}
       overdue={taskProgress.overdue.length}
+      focusedIds={focusedIds}
       showCompleted={showCompletedToday}
       onShowCompleted={(showCompleted) => {
         void data.updatePreferences({ showCompletedByContext: setShowCompletedForContext(data.preferences, 'today', showCompleted) }).catch((error) =>
@@ -95,6 +99,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         );
       }}
       onToggle={(id) => void toggleTask(id).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}
+      onToggleFocus={toggleTodayFocus}
     />
 
     {editing && <div className="editor-panel" aria-label="Dashboard editor">
@@ -150,33 +155,33 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   </section>;
 }
 
-function TodayPlanCard({ tasks, total, completed, overdue, showCompleted, onShowCompleted, onToggle }: {
-  tasks: Task[]; total: number; completed: number; overdue: number; showCompleted: boolean;
-  onShowCompleted(value: boolean): void; onToggle(id: string): void;
+function TodayPlanCard({ tasks, total, completed, overdue, focusedIds, showCompleted, onShowCompleted, onToggle, onToggleFocus }: {
+  tasks: Task[]; total: number; completed: number; overdue: number; focusedIds: ReadonlySet<string>; showCompleted: boolean;
+  onShowCompleted(value: boolean): void; onToggle(id: string): void; onToggleFocus(id: string): void;
 }) {
   const percent = total ? Math.round((completed / total) * 100) : 0;
-  return <section className="panel today-plan-panel" aria-label="Today’s plan">
-    <div className="panel-heading"><div><h2>Today’s plan</h2><p>{total ? `${completed} of ${total} other scheduled tasks complete` : 'No other tasks are scheduled in this plan.'}</p></div><div className="today-plan-links">
-      {overdue > 0 && <Link to="/plan/overdue">{overdue} overdue</Link>}<Link to="/plan">Open task list</Link><Link to="/plan/inbox">Inbox</Link>
+  return <section className="panel today-plan-panel" aria-label="Today’s tasks">
+    <div className="panel-heading"><div><h2>Tasks for today</h2><p>{total ? `${total} scheduled · ${completed} completed` : 'Nothing is scheduled for today.'}</p></div><div className="today-plan-links">
+      {overdue > 0 && <Link to="/plan/overdue">{overdue} overdue</Link>}<Link to="/plan">All tasks</Link><Link to="/plan/inbox">Inbox</Link>
     </div></div>
     {total > 0 && <div className="today-progress-line"><div className="project-progress-track" role="progressbar" aria-label="Today’s task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div><b>{percent}%</b></div>}
-    <div className="panel-toolbar"><span>{tasks.length} {showCompleted ? 'scheduled' : 'open'} {tasks.length === 1 ? 'task' : 'tasks'}</span><label className="check-label"><input type="checkbox" checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} /> Show completed</label></div>
-    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => <li key={task.id}>
-      <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => onToggle(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
-      <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link><span className={`priority-label ${task.priority}`}>{task.priority}</span>
-    </li>)}</ul> : <div className="widget-empty">{showCompleted ? 'Nothing scheduled for today yet.' : 'Your open tasks for today are clear.'}</div>}
-  </section>;
-}
-
-function TodayFocusPanel({ tasks, candidates, onRemove, onAdd }: { tasks: Task[]; candidates: Task[]; onRemove(id: string): void; onAdd(id: string): void }) {
-  const available = candidates.slice().sort((a, b) => a.title.localeCompare(b.title));
-  return <section className="panel today-focus-panel" aria-labelledby="today-focus-heading">
-    <div className="panel-heading"><div><h2 id="today-focus-heading">Today’s Focus</h2><p>Choose up to three tasks. Your task records remain in Plan.</p></div><span>{tasks.length}/3 selected</span></div>
-    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => <li key={task.id} className={task.status === 'done' ? 'task-done' : ''}>
-      {task.status === 'done' ? <><Check size={16} aria-hidden="true" /><span className="priority-label">Completed</span></> : <span className={`priority-dot ${task.priority}`} aria-label={`${task.priority} priority`} />}
-      <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link><button className="text-button" onClick={() => onRemove(task.id)}>Remove</button>
-    </li>)}</ul> : <p className="widget-empty">Pick up to three planned tasks to keep in view today. A free day is fine too.</p>}
-    {tasks.length < 3 && available.length > 0 && <label className="focus-task-picker">Add a planned task<select aria-label="Add a task to Today’s Focus" value="" onChange={(event) => { if (event.target.value) onAdd(event.target.value); }}><option value="">Choose a task…</option>{available.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>}
+    <div className="panel-toolbar"><span>{tasks.length} {showCompleted ? 'tasks' : 'open tasks'}</span><label className="check-label"><input type="checkbox" checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} /> Show completed</label></div>
+    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => {
+      const focused = focusedIds.has(task.id);
+      return <li key={task.id} className={focused ? 'is-focused' : undefined}>
+        <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => onToggle(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
+        <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link>
+        <span className={`priority-label ${task.priority}`}>{task.priority}</span>
+        {task.status === 'open' && task.planningStatus === 'planned' && <button
+          type="button"
+          className={`focus-task-toggle ${focused ? 'is-focused' : ''}`}
+          aria-label={focused ? `Remove ${task.title} from focus` : `Mark ${task.title} as focus`}
+          aria-pressed={focused}
+          onClick={() => onToggleFocus(task.id)}
+        ><Target size={13} /><span>{focused ? 'Focused' : 'Focus'}</span></button>}
+        {task.status === 'done' && focused && <span className="focus-task-state"><Target size={13} /> Focused</span>}
+      </li>;
+    })}</ul> : <div className="widget-empty">{showCompleted ? 'No tasks are scheduled for today.' : 'You’re clear for today. Add a task when you need one, or review upcoming work.'}</div>}
   </section>;
 }
 
@@ -215,7 +220,7 @@ function WidgetContent({ widget, data, completedToday, scheduledToday, completed
       </div></div>
       <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
     </div>;
-    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail="Shown above Today’s plan"><p className="widget-empty">Today’s Focus is displayed above Today’s plan.</p></WidgetHeader>;
+    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail="Optional task marker"><p className="widget-empty">Mark a task as Focus within today’s task list. Focus never removes it from your plan.</p></WidgetHeader>;
     case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Unavailable"><p className="widget-empty">Schedule preview is unavailable until Life Calendar is connected.</p></WidgetHeader>;
     case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${todayHabits.length} scheduled`}>
       <h3>Scheduled habits today</h3>

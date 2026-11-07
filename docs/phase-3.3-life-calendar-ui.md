@@ -8,7 +8,7 @@ Status: Planning baseline. No calendar UI implementation is included in this doc
 
 Turn the existing calendar projection engine into a dependable, calm, fast and useful daily/weekly/monthly planning surface. It must make the user's real commitments and routines visible without inventing schedule data, duplicating records, or turning the calendar into a second task manager.
 
-The calendar should feel native to Adaptive Life: local-first, privacy-preserving, accessible, responsive, visually quiet, theme-aware, and useful without AI, XP, notifications or cloud services.
+The calendar should feel native to Adaptive Life: local-first, privacy-preserving, accessible, responsive, visually quiet, theme-aware, and useful without AI, XP, notifications or cloud services. It is another view of the same underlying work—not a second place to maintain tasks. Today remains the simple action surface; Calendar adds a time-based perspective over those same records.
 
 ## Existing foundation (reuse; do not rebuild)
 
@@ -47,6 +47,10 @@ Relevant references:
 - Keep the existing primary navigation compact. Expose Calendar as a clear destination in the Plan navigation/sub-navigation and in relevant Plan page actions; ensure mobile users can reach it without relying on hover or hidden desktop-only controls.
 - The page title/breadcrumb must identify Calendar.
 - Keep browser back/forward navigation meaningful. Encode the current anchor date and selected view in URL search parameters (for example ?date=YYYY-MM-DD&view=dayGridMonth) so refresh, bookmarks and browser history restore the visible period. Validate values and fall back safely.
+
+## Product interaction principle
+
+Avoid parallel lists that make users choose where to look or maintain the same work twice. Focus is a lightweight marker on an existing task row, not a separate dashboard panel or separate task collection. A task marked for focus remains visible in the same Today task list and remains the same task record in Plan and Calendar. Do not impose an arbitrary count limit on focus markers.
 
 ## Calendar experience
 

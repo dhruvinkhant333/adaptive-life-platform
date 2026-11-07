@@ -185,7 +185,7 @@ test('global tasks remain optional, completed tasks are reviewable, and deletion
   await expect(page.getByRole('button', { name: 'Reopen Unassigned task' })).toBeVisible();
 });
 
-test('Today’s Focus is date-scoped, capped at three, shared across presets, and excluded from Today’s plan', async ({ page }) => {
+test('Today keeps focus markers inside the same task list and shares them across presets', async ({ page }) => {
   const today = await page.evaluate(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -197,21 +197,26 @@ test('Today’s Focus is date-scoped, capped at three, shared across presets, an
     await page.getByRole('button', { name: 'Create task' }).click();
     await expect(page.getByText('Task created successfully.')).toBeVisible();
   }
-  const focus = page.getByRole('region', { name: 'Today’s Focus' });
-  const picker = focus.getByLabel('Add a task to Today’s Focus');
-  for (const title of ['Focus A', 'Focus B', 'Focus C']) {
-    const option = picker.locator('option', { hasText: title });
-    await picker.selectOption(await option.getAttribute('value') ?? '');
+
+  const todayTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  await expect(todayTasks).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Today’s Focus' })).toHaveCount(0);
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await expect(todayTasks.getByRole('link', { name: title })).toBeVisible();
+    const marker = todayTasks.getByRole('button', { name: `Mark ${title} as focus` });
+    await marker.click();
+    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
   }
-  await expect(focus.getByText('3/3 selected')).toBeVisible();
-  await expect(focus.getByLabel('Add a task to Today’s Focus')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Today’s plan' }).getByText('Focus A')).toHaveCount(0);
+
   await page.getByLabel('Experience preset').selectOption('analyst');
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Today’s Focus' }).getByText('Focus A')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Today’s plan' }).getByText('Focus D')).toBeVisible();
-  await page.getByRole('region', { name: 'Today’s Focus' }).getByRole('button', { name: 'Remove' }).first().click();
-  await expect(page.getByLabel('Add a task to Today’s Focus')).toBeVisible();
+  const restoredTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
+    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+  }
+  await restoredTasks.getByRole('button', { name: 'Remove Focus A from focus' }).click();
+  await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
 });
 
 test('task details show current timestamps and Focus setup controls align responsively', async ({ page }) => {

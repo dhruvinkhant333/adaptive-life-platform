@@ -334,7 +334,7 @@ export const PreferencesSchema = z.object({
   showCompletedByContext: z.record(z.string(), z.boolean()).default({}),
   todayFocus: z.object({
     date: DateKeySchema,
-    taskIds: z.array(z.string().trim().min(1)).max(3).refine((ids) => new Set(ids).size === ids.length, 'Focus task IDs must be unique'),
+    taskIds: z.array(z.string().trim().min(1)).refine((ids) => new Set(ids).size === ids.length, 'Focus task IDs must be unique'),
   }).nullable().default(null),
 });
 
