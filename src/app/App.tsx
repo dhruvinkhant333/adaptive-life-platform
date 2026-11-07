@@ -13,6 +13,8 @@ import type { AppData } from './types';
 import { toDateKey, weekStartKey } from '../utils/dates';
 import { createSession, pause, resume, settle } from '../utils/timer';
 import { readableOn } from '../utils/contrast';
+import { getCalendarRange as readCalendarRange } from '../features/calendar';
+import type { CalendarRangeRequest } from '../features/calendar';
 
 export function App() {
   const taskState = useTaskStore();
@@ -204,12 +206,13 @@ export function App() {
     setActiveFocus(null);
   };
   const showError = (message: string) => setError(message);
+  const getCalendarRange = useCallback((request: CalendarRangeRequest) => readCalendarRange(repos, request), []);
   const data: AppData = {
     tasks: taskState.tasks, projects, habits, archivedHabits, habitLogs, habitSchedules, preferences, widgets, customLayouts, activeFocus, completedFocus,
     loading, error, refreshTasks, refreshProjects, refreshHabits, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
     archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
-    resetFocus, refreshFocus, showError,
+    resetFocus, refreshFocus, showError, getCalendarRange,
   };
 
   if (loading) return <main className="loading-screen" aria-live="polite">Loading your local workspace…</main>;

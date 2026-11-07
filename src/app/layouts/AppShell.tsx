@@ -25,6 +25,7 @@ const InboxPage = lazy(() => import('../../modules/PlanningPages').then((module)
 const UpcomingPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.UpcomingPage })));
 const OverduePage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.OverduePage })));
 const TaskDetailPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.TaskDetailPage })));
+const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })));
 
 export function AppShell({ data, onDismissError }: AppShellProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -43,7 +44,8 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       : location.pathname.startsWith('/plan/inbox') ? 'Inbox'
         : location.pathname.startsWith('/plan/upcoming') ? 'Upcoming'
           : location.pathname.startsWith('/plan/overdue') ? 'Overdue'
-            : location.pathname.startsWith('/plan/task/') ? 'Task details'
+              : location.pathname.startsWith('/plan/task/') ? 'Task details'
+                : location.pathname.startsWith('/plan/calendar') ? 'Calendar'
               : MODULES.find((item) => item.path === location.pathname)?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Adaptive Life');
   const notify = (message: string) => {
     setToast(message);
@@ -123,6 +125,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
           <Route path="/plan/task/:taskId" element={<TaskDetailPage data={data} notify={notify} />} />
           <Route path="/plan/projects" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
           <Route path="/plan/projects/:projectId" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
+          <Route path="/plan/calendar" element={<CalendarPage data={data} />} />
           <Route path="/habits" element={<HabitsPage data={data} />} />
           <Route path="/focus" element={<FocusPage data={data} />} />
           <Route path="/discover" element={<DiscoverPage data={data} />} />

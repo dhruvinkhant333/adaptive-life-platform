@@ -105,6 +105,6 @@ function PlanningHeader({ title, detail }: { title: string; detail: string }) {
 
 export function PlanningNavigation() {
   return <nav className="planning-tabs" aria-label="Planning views">
-    <NavLink to="/plan/inbox" end>Inbox</NavLink><NavLink to="/plan" end>All tasks</NavLink><NavLink to="/plan/upcoming" end>Upcoming</NavLink><NavLink to="/plan/overdue" end>Overdue</NavLink><NavLink to="/plan/projects">Projects</NavLink>
+    <NavLink to="/plan/inbox" end>Inbox</NavLink><NavLink to="/plan" end>All tasks</NavLink><NavLink to="/plan/upcoming" end>Upcoming</NavLink><NavLink to="/plan/overdue" end>Overdue</NavLink><NavLink to="/plan/projects">Projects</NavLink><NavLink to="/plan/calendar">Calendar</NavLink>
   </nav>;
 }

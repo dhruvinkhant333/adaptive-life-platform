@@ -2,6 +2,7 @@ import type {
   FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
   PresetKey, Project, Task, WidgetConfig,
 } from '../data/schemas';
+import type { CalendarRangeRequest, CalendarRangeResult } from '../features/calendar';
 
 export interface AppData {
   tasks: Task[];
@@ -41,4 +42,5 @@ export interface AppData {
   resetFocus(): Promise<void>;
   refreshFocus(): Promise<void>;
   showError(message: string): void;
+  getCalendarRange(request: CalendarRangeRequest): Promise<CalendarRangeResult>;
 }
