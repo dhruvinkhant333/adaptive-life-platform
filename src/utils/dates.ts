@@ -12,3 +12,12 @@ export const weekStartKey = (d: Date | number = new Date()): string => {
   const x = new Date(d);
   return addDays(toDateKey(x), -((x.getDay() + 6) % 7));
 };
+/** Monday of the week containing a validated date-only key, independent of local timezone. */
+export const weekStartDateKey = (key: string): string => {
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  const weekday = date.getUTCDay();
+  return addDays(key, -((weekday + 6) % 7));
+};

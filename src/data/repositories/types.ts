@@ -8,6 +8,8 @@ import type { BackupFile, ImportReport } from '../schemas/backup';
 /** Domain logic depends only on these interfaces, so a SQLite implementation can replace Dexie later. */
 export interface TaskRepository {
   list(): Promise<Task[]>;
+  /** Returns tasks whose inclusive start/due date interval overlaps the requested range. */
+  listWithinRange(fromDate: string, toDate: string): Promise<Task[]>;
   create(input: TaskInput): Promise<Task>;
   update(id: string, patch: Partial<Pick<Task, 'title' | 'planningStatus' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags' | 'subtasks'>>): Promise<Task>;
   setStatus(id: string, status: Task['status']): Promise<Task>;
@@ -27,6 +29,8 @@ export interface HabitRepository {
   get(id: string): Promise<Habit | undefined>;
   list(): Promise<Habit[]>;
   listArchived(): Promise<Habit[]>;
+  /** One read of active and archived habits for historical calendar projections. */
+  listForCalendar(): Promise<Habit[]>;
   create(input: HabitInput): Promise<Habit>;
   /** Metadata only; schedule and legacy schedule projections change through HabitScheduleRepository. */
   update(id: string, patch: HabitUpdate): Promise<Habit>;
@@ -36,10 +40,20 @@ export interface HabitRepository {
 export interface HabitScheduleRepository {
   /** Schedule history is authoritative; Habit.frequency and weeklyTarget project today's effective schedule. */
   listForHabit(habitId: string): Promise<HabitSchedule[]>;
+  /** Returns intersecting periods and each requested habit's true first effective date in batched reads. */
+  listOverlappingRange(
+    fromDate: string,
+    toDate: string,
+    habitIds: readonly string[],
+  ): Promise<HabitScheduleCalendarRange>;
   getEffective(habitId: string, date: string): Promise<HabitSchedule | undefined>;
   createInitial(habitId: string, rule: HabitScheduleRule, effectiveFrom: string): Promise<HabitSchedule>;
   scheduleFutureChange(habitId: string, rule: HabitScheduleRule, effectiveFrom: string): Promise<HabitSchedule>;
   applyEffectiveChange(habitId: string, rule: HabitScheduleRule, effectiveFrom?: string): Promise<HabitSchedule>;
+}
+export interface HabitScheduleCalendarRange {
+  schedules: HabitSchedule[];
+  firstEffectiveFromByHabit: Readonly<Record<string, string>>;
 }
 export interface RoutineRepository {
   create(input: RoutineInput): Promise<Routine>;

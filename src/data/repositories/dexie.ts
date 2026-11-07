@@ -262,6 +262,43 @@ export function createRepositories(db: AppDB): Repositories {
   return {
     tasks: {
       list: async () => (await db.tasks.toArray()).map((r) => TaskSchema.parse(r)).sort((a, b) => b.createdAt - a.createdAt),
+      listWithinRange: async (fromDate, toDate) => {
+        const from = DateKeySchema.parse(fromDate);
+        const to = DateKeySchema.parse(toDate);
+        if (from > to) throw new Error('Task range start must not follow its end.');
+        const [
+          startsInRange,
+          duesInRange,
+          startsBeforeRange,
+          duesAfterRange,
+          startsAfterRange,
+          duesBeforeRange,
+        ] = await Promise.all([
+          db.tasks.where('startDate').between(from, to, true, true).toArray(),
+          db.tasks.where('dueDate').between(from, to, true, true).toArray(),
+          db.tasks.where('startDate').below(from).count(),
+          db.tasks.where('dueDate').above(to).count(),
+          db.tasks.where('startDate').above(to).count(),
+          db.tasks.where('dueDate').below(from).count(),
+        ]);
+        const normalSpanQuery = startsBeforeRange <= duesAfterRange
+          ? db.tasks.where('startDate').below(from).toArray()
+          : db.tasks.where('dueDate').above(to).toArray();
+        const reversedSpanQuery = startsAfterRange <= duesBeforeRange
+          ? db.tasks.where('startDate').above(to).toArray()
+          : db.tasks.where('dueDate').below(from).toArray();
+        const [normalSpans, reversedSpans] = await Promise.all([normalSpanQuery, reversedSpanQuery]);
+        const candidates = new Map<string, Task>();
+        for (const row of [...startsInRange, ...duesInRange, ...normalSpans, ...reversedSpans]) {
+          const task = TaskSchema.parse(row);
+          const firstEndpoint = task.startDate ?? task.dueDate;
+          const lastEndpoint = task.dueDate ?? task.startDate;
+          const start = firstEndpoint && lastEndpoint && firstEndpoint > lastEndpoint ? lastEndpoint : firstEndpoint;
+          const end = firstEndpoint && lastEndpoint && firstEndpoint > lastEndpoint ? firstEndpoint : lastEndpoint;
+          if (start && end && start <= to && end >= from) candidates.set(task.id, task);
+        }
+        return [...candidates.values()];
+      },
       create: async (input) => {
         const { subtasks, ...rest } = TaskInputSchema.parse(input);
         const now = Date.now();
@@ -346,6 +383,8 @@ export function createRepositories(db: AppDB): Repositories {
         .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
       listArchived: async () => (await db.habits.toArray()).map((r) => HabitSchema.parse(r)).filter((h) => h.archived)
         .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      listForCalendar: async () => (await db.habits.toArray()).map((row) => HabitSchema.parse(row))
+        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
       create: async (input) => {
         const parsed = HabitInputSchema.parse(input);
         const id = newId();
@@ -387,6 +426,45 @@ export function createRepositories(db: AppDB): Repositories {
     },
     habitSchedules: {
       listForHabit: getHabitSchedules,
+      listOverlappingRange: async (fromDate, toDate, habitIds) => {
+        const from = DateKeySchema.parse(fromDate);
+        const to = DateKeySchema.parse(toDate);
+        if (from > to) throw new Error('Schedule range start must not follow its end.');
+        const ids = [...new Set(habitIds)];
+        if (!ids.length) return { schedules: [], firstEffectiveFromByHabit: {} };
+        const [finiteOverlaps, startingInRange, habitHistory] = await Promise.all([
+          db.habitSchedules.where('effectiveTo').aboveOrEqual(from).toArray(),
+          db.habitSchedules.where('effectiveFrom').between(from, to, true, true).toArray(),
+          db.habitSchedules.where('habitId').anyOf(ids).toArray(),
+        ]);
+        const wanted = new Set(ids);
+        const history = habitHistory.map((row) => HabitScheduleSchema.parse(row));
+        const firstEffectiveFromByHabit: Record<string, string> = {};
+        for (const schedule of history) {
+          const first = firstEffectiveFromByHabit[schedule.habitId];
+          if (!first || schedule.effectiveFrom < first) {
+            firstEffectiveFromByHabit[schedule.habitId] = schedule.effectiveFrom;
+          }
+        }
+        const schedulesById = new Map<string, HabitSchedule>();
+        for (const schedule of [
+          ...finiteOverlaps.map((row) => HabitScheduleSchema.parse(row)),
+          ...startingInRange.map((row) => HabitScheduleSchema.parse(row)),
+          ...history.filter((schedule) => schedule.effectiveTo === null && schedule.effectiveFrom < from),
+        ]) {
+          if (wanted.has(schedule.habitId)
+            && schedule.effectiveFrom <= to
+            && (schedule.effectiveTo === null || schedule.effectiveTo >= from)) {
+            schedulesById.set(schedule.id, schedule);
+          }
+        }
+        return {
+          schedules: [...schedulesById.values()].sort((a, b) =>
+            a.habitId.localeCompare(b.habitId) || a.effectiveFrom.localeCompare(b.effectiveFrom) || a.id.localeCompare(b.id),
+          ),
+          firstEffectiveFromByHabit,
+        };
+      },
       getEffective: async (habitId, date) => effectiveHabitSchedule(await getHabitSchedules(habitId), date),
       createInitial: async (habitId, rule, effectiveFrom) => db.transaction('rw', [db.habits, db.habitSchedules], async () => {
         const habit = await getHabit(habitId);
