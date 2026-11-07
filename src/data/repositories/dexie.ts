@@ -1,4 +1,4 @@
-import { AppDB } from '../db';
+  import { AppDB } from '../db';
 import {
   DateKeySchema, FocusSessionSchema, HabitInputSchema, HabitLogSchema, HabitScheduleSchema,
   HabitSchema, HabitUpdateSchema, LayoutSchema, PreferencesSchema, ProjectInputSchema, ProjectSchema,
@@ -18,7 +18,7 @@ import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs', theme: 'dark', accent: '#3B82F6', density: 'comfortable', fontScale: 1,
-  reducedMotion: false, hiddenModules: [], preset: 'balanced', showCompletedTasks: false, showCompletedByContext: {},
+  reducedMotion: false, hiddenModules: [], preset: 'balanced', showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
 };
 
 export function createRepositories(db: AppDB): Repositories {

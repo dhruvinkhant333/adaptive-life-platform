@@ -15,5 +15,7 @@ export const resizeWidget = (ws: WidgetConfig[], id: string, size: WidgetConfig[
   ws.map((x) => (x.id === id ? { ...x, size } : x));
 export const setWidgetOption = (ws: WidgetConfig[], id: string, key: string, value: string | number | boolean): WidgetConfig[] =>
   ws.map((x) => (x.id === id ? { ...x, options: { ...x.options, [key]: value } } : x));
-export const availableWidgets = (ws: WidgetConfig[]): WidgetType[] =>
-  (Object.keys(WIDGET_META) as WidgetType[]).filter((t) => !ws.some((x) => x.type === t));
+export const availableWidgets = (ws: WidgetConfig[]): WidgetType[] => {
+  const unavailable = new Set<WidgetType>(['schedule', 'academic', 'stats', 'xp', 'quests', 'priorities']);
+  return (Object.keys(WIDGET_META) as WidgetType[]).filter((t) => !unavailable.has(t) && !ws.some((x) => x.type === t));
+};

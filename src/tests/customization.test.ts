@@ -19,7 +19,7 @@ describe('widget operations', () => {
     ws = setWidgetOption(ws, 'weekly', 'metric', 'tasks');
     expect(ws.find((w) => w.id === 'weekly')).toMatchObject({ size: 'lg', options: { metric: 'tasks' } });
     expect(removeWidget(ws, 'weekly').some((w) => w.id === 'weekly')).toBe(false);
-    expect(availableWidgets(base)).toContain('xp');
+    expect(availableWidgets(base)).not.toEqual(expect.arrayContaining(['xp', 'quests']));
     expect(JSON.stringify(base)).toBe(snapshot);
   });
 });

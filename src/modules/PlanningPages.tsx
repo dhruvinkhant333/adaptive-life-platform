@@ -86,8 +86,17 @@ export function TaskDetailPage({ data, notify }: PlanningPageProps) {
   return <section className="page">
     <div className="project-detail-back"><Link to={task.planningStatus === 'inbox' ? '/plan/inbox' : '/plan'}>Back to {task.planningStatus === 'inbox' ? 'Inbox' : 'Plan'}</Link></div>
     <PlanningHeader title={task.title} detail="Task details" />
-    <TaskWorkspaceList key={task.id} tasks={[task]} projects={data.projects} data={data} notify={notify} completedContext="allTasks" initialPlanningStatus="all" forceShowCompleted editTaskId={task.id} />
+    <section className="panel task-activity" aria-label="Task activity">
+      <p><b>Created</b> <time dateTime={new Date(task.createdAt).toISOString()}>{formatTaskTimestamp(task.createdAt)}</time></p>
+      <p><b>Last updated</b> <time dateTime={new Date(task.updatedAt).toISOString()}>{formatTaskTimestamp(task.updatedAt)}</time></p>
+      {task.status === 'done' && task.completedAt !== null && <p><b>Completed</b> <time dateTime={new Date(task.completedAt).toISOString()}>{formatTaskTimestamp(task.completedAt)}</time></p>}
+    </section>
+    <TaskWorkspaceList key={task.id} tasks={[task]} projects={data.projects} data={data} notify={notify} completedContext="allTasks" initialPlanningStatus="all" forceShowCompleted />
   </section>;
+}
+
+function formatTaskTimestamp(timestamp: number): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
 }
 
 function PlanningHeader({ title, detail }: { title: string; detail: string }) {

@@ -70,7 +70,7 @@ describe('date-based planning selectors', () => {
       const preferences = {
         id: 'prefs' as const, theme: 'dark' as const, accent: '#3B82F6', density: 'comfortable' as const,
         fontScale: 1, reducedMotion: false, hiddenModules: [], preset: 'balanced' as const,
-        showCompletedTasks: false, showCompletedByContext: {},
+        showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
       };
       const allTasks = {
         ...preferences,
@@ -99,7 +99,7 @@ describe('date-based planning selectors', () => {
       const preferences = {
         id: 'prefs' as const, theme: 'dark' as const, accent: '#3B82F6', density: 'comfortable' as const,
         fontScale: 1, reducedMotion: false, hiddenModules: [], preset: 'balanced' as const,
-        showCompletedTasks: false, showCompletedByContext: {},
+        showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
       };
       const enabled = {
         ...preferences,
@@ -212,7 +212,7 @@ describe('backup compatibility for planning state', () => {
     const source = fresh();
     await source.preferences.save({ showCompletedTasks: true });
     const current = await source.backup.exportData();
-    const { showCompletedTasks: _showCompletedTasks, showCompletedByContext: _showCompletedByContext, ...legacyPreferences } = current.data.preferences[0];
+    const { showCompletedTasks: _showCompletedTasks, showCompletedByContext: _showCompletedByContext, todayFocus: _todayFocus, ...legacyPreferences } = current.data.preferences[0];
     const v1Task = current.data.tasks.map(({ planningStatus: _planningStatus, projectId: _projectId, startDate: _startDate, description: _description, tags: _tags, ...taskRecord }) => taskRecord);
     const v2Tasks = current.data.tasks.map(({ planningStatus: _planningStatus, ...taskRecord }) => taskRecord);
 
@@ -238,12 +238,13 @@ describe('backup compatibility for planning state', () => {
     });
     const current = await source.backup.exportData();
     expect(current.version).toBe(7);
-    const { showCompletedByContext: _contextPreferences, ...v4Preferences } = current.data.preferences[0];
+    const { showCompletedByContext: _contextPreferences, todayFocus: _todayFocus, ...v4Preferences } = current.data.preferences[0];
     const v4 = { ...current, version: 4 as const, data: { ...current.data, preferences: [v4Preferences] } };
     const legacyTarget = fresh();
     const v4Report = await legacyTarget.backup.importData(v4);
     const importedV4 = await legacyTarget.preferences.get();
     expect(importedV4.showCompletedByContext).toEqual({});
+    expect(importedV4.todayFocus).toBeNull();
     expect(showCompletedForContext(importedV4, 'allTasks')).toBe(true);
     expect(v4Report.added.habitSchedules).toBe(1);
     expect(await legacyTarget.habitSchedules.listForHabit(habit.id)).toMatchObject([

@@ -41,7 +41,8 @@ describe('daily task progress', () => {
     expect(summary.completedScheduledToday.map((item) => item.id)).toEqual(['today-done']);
     expect(summary.completedToday.map((item) => item.id)).toEqual(['today-done', 'done-unplanned']);
     expect(summary.overdue.map((item) => item.id)).toEqual(['overdue']);
-    expect(summary.withoutDueDate.map((item) => item.id)).toEqual(['undated', 'done-unplanned']);
+    expect(summary.withoutDueDate.map((item) => item.id)).toEqual(['undated']);
+    expect(summary.withoutAnyDates.map((item) => item.id)).toEqual(['undated']);
     expect(summary.percentage).toBe(50);
     expect(dailyTaskProgress([task('undated-only', null, 'open')], today).percentage).toBe(0);
   });

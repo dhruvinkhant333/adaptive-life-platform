@@ -332,6 +332,10 @@ export const PreferencesSchema = z.object({
   preset: PresetKeySchema,
   showCompletedTasks: z.boolean().default(false),
   showCompletedByContext: z.record(z.string(), z.boolean()).default({}),
+  todayFocus: z.object({
+    date: DateKeySchema,
+    taskIds: z.array(z.string().trim().min(1)).max(3).refine((ids) => new Set(ids).size === ids.length, 'Focus task IDs must be unique'),
+  }).nullable().default(null),
 });
 
 export const WidgetTypeSchema = z.enum(['welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests']);

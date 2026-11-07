@@ -5,11 +5,11 @@ const w = (type: WidgetType, size?: WidgetConfig['size']): WidgetConfig => ({ id
 
 export const PRESET_LABELS: Record<PresetKey, string> = { minimal: 'Minimal', balanced: 'Balanced', academic: 'Academic', analyst: 'Analyst', rpg: 'RPG' };
 const DEFAULTS: Record<PresetKey, () => WidgetConfig[]> = {
-  minimal: () => [w('welcome'), w('priorities'), w('habits'), w('focus')],
-  balanced: () => [w('welcome'), w('priorities'), w('schedule'), w('habits'), w('focus'), w('academic'), w('weekly')],
-  academic: () => [w('welcome'), w('academic'), w('priorities'), w('focus'), w('schedule'), w('weekly')],
-  analyst: () => [w('welcome'), w('weekly'), w('stats'), w('priorities'), w('habits'), w('focus')],
-  rpg: () => [w('welcome'), w('xp'), w('quests'), w('habits'), w('priorities'), w('focus')],
+  minimal: () => [w('welcome'), w('habits'), w('focus')],
+  balanced: () => [w('welcome'), w('habits'), w('focus'), w('weekly')],
+  academic: () => [w('welcome'), w('habits'), w('focus'), w('weekly')],
+  analyst: () => [w('welcome'), w('weekly'), w('habits'), w('focus')],
+  rpg: () => [w('welcome'), w('habits'), w('focus'), w('weekly')],
 };
 /** Always returns a fresh copy so edits never mutate the defaults. */
 export const defaultWidgets = (key: PresetKey): WidgetConfig[] => DEFAULTS[key]();

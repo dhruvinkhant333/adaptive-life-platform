@@ -185,6 +185,83 @@ test('global tasks remain optional, completed tasks are reviewable, and deletion
   await expect(page.getByRole('button', { name: 'Reopen Unassigned task' })).toBeVisible();
 });
 
+test('Today’s Focus is date-scoped, capped at three, shared across presets, and excluded from Today’s plan', async ({ page }) => {
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    await page.getByLabel('Task title').fill(title);
+    await page.getByLabel('Due date Optional').fill(today);
+    await page.getByRole('button', { name: 'Create task' }).click();
+    await expect(page.getByText('Task created successfully.')).toBeVisible();
+  }
+  const focus = page.getByRole('region', { name: 'Today’s Focus' });
+  const picker = focus.getByLabel('Add a task to Today’s Focus');
+  for (const title of ['Focus A', 'Focus B', 'Focus C']) {
+    const option = picker.locator('option', { hasText: title });
+    await picker.selectOption(await option.getAttribute('value') ?? '');
+  }
+  await expect(focus.getByText('3/3 selected')).toBeVisible();
+  await expect(focus.getByLabel('Add a task to Today’s Focus')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Today’s plan' }).getByText('Focus A')).toHaveCount(0);
+  await page.getByLabel('Experience preset').selectOption('analyst');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Today’s Focus' }).getByText('Focus A')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Today’s plan' }).getByText('Focus D')).toBeVisible();
+  await page.getByRole('region', { name: 'Today’s Focus' }).getByRole('button', { name: 'Remove' }).first().click();
+  await expect(page.getByLabel('Add a task to Today’s Focus')).toBeVisible();
+});
+
+test('task details show current timestamps and Focus setup controls align responsively', async ({ page }) => {
+  await expect(page.getByRole('progressbar', { name: 'Today’s task completion' })).toHaveCount(0);
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  await page.getByLabel('Task title').fill('Timestamp task');
+  await page.getByLabel('Due date Optional').fill(today);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByText('Task created successfully.')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Timestamp task' }).click();
+  await expect(page).toHaveURL(/\/plan\/task\//);
+  await expect(page.getByRole('dialog', { name: 'Edit task' })).toHaveCount(0);
+  const activity = page.getByRole('region', { name: 'Task activity' });
+  await expect(activity.getByText('Created')).toBeVisible();
+  await expect(activity.getByText('Last updated')).toBeVisible();
+  await page.getByRole('button', { name: 'Complete Timestamp task' }).click();
+  const reopen = page.getByRole('button', { name: 'Reopen Timestamp task' });
+  await expect(reopen).toBeVisible();
+  await expect(activity.getByText('Completed')).toBeVisible();
+  await reopen.click();
+  await expect(activity.getByText('Completed')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Complete Timestamp task' })).toBeVisible();
+  await page.getByRole('button', { name: 'Complete Timestamp task' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen Timestamp task' })).toBeVisible();
+  await expect(activity.getByText('Completed')).toBeVisible();
+
+  await page.goto('/focus');
+  await expect(page.getByRole('heading', { name: 'One thing at a time.' })).toBeVisible();
+  const duration = page.getByLabel('Session length');
+  const taskLink = page.getByLabel('Link a task');
+  // Normalize the starting viewport: mobile-chromium starts narrow, but this assertion is for desktop.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const desktopDuration = await duration.boundingBox();
+  const desktopTask = await taskLink.boundingBox();
+  expect(desktopDuration).not.toBeNull();
+  expect(desktopTask).not.toBeNull();
+  expect(Math.abs(desktopDuration!.y - desktopTask!.y)).toBeLessThan(4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileDuration = await duration.boundingBox();
+  const mobileTask = await taskLink.boundingBox();
+  expect(mobileDuration).not.toBeNull();
+  expect(mobileTask).not.toBeNull();
+  expect(mobileTask!.y).toBeGreaterThan(mobileDuration!.y);
+});
+
 test('desktop and tablet navigation provide access to Projects', async ({ page }) => {
   const sidebar = page.getByRole('complementary', { name: 'Main navigation' });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -343,6 +420,9 @@ test('task filters and sorting combine, and search opens task details and projec
   await page.getByRole('combobox', { name: 'Search your workspace' }).fill('searchable detail');
   await page.getByRole('option', { name: /Filter Zebra/ }).click();
   await expect(page).toHaveURL(/\/plan\/task\/.+/);
+  await expect(page.getByRole('heading', { name: 'Filter Zebra' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Edit task' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Filter Zebra' }).click();
   await expect(page.getByRole('dialog', { name: 'Edit task' })).toBeVisible();
   await page.keyboard.press('Escape');
 

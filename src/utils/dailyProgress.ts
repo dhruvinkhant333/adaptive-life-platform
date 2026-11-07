@@ -8,6 +8,7 @@ export interface DailyTaskProgress {
   completedToday: Task[];
   overdue: Task[];
   withoutDueDate: Task[];
+  withoutAnyDates: Task[];
   percentage: number;
 }
 
@@ -16,10 +17,11 @@ export function dailyTaskProgress(tasks: Task[], date: string): DailyTaskProgres
   const scheduledToday = selectTodayTasks(tasks, date, true);
   const completedScheduledToday = scheduledToday.filter((task) => task.status === 'done');
   const completedToday = tasks.filter(
-    (task) => task.planningStatus === 'planned' && task.status === 'done' && task.completedAt !== null && toDateKey(task.completedAt) === date,
+    (task) => task.status === 'done' && task.completedAt !== null && toDateKey(task.completedAt) === date,
   );
   const overdue = selectOverdueTasks(tasks, date);
-  const withoutDueDate = tasks.filter((task) => task.planningStatus === 'planned' && task.dueDate === null);
+  const withoutDueDate = tasks.filter((task) => task.status === 'open' && task.dueDate === null);
+  const withoutAnyDates = withoutDueDate.filter((task) => task.startDate === null);
 
   return {
     scheduledToday,
@@ -27,6 +29,7 @@ export function dailyTaskProgress(tasks: Task[], date: string): DailyTaskProgres
     completedToday,
     overdue,
     withoutDueDate,
+    withoutAnyDates,
     percentage: scheduledToday.length === 0 ? 0 : Math.round((completedScheduledToday.length / scheduledToday.length) * 100),
   };
 }
