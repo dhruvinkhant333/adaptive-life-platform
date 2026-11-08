@@ -5,7 +5,7 @@ import { createRepositories } from '../data/repositories/dexie';
 import { BackupFileSchema } from '../data/schemas/backup';
 import type { Task } from '../data/schemas';
 import { calendarDaysBetween, DEFAULT_TASK_FILTERS, filterAndSortTasks, selectOverdueTasks, selectTodayTasks, selectUpcomingTasks, setShowCompletedForContext, showCompletedForContext, weeklyAgenda } from '../utils/planning';
-import { toDateKey } from '../utils/dates';
+import { monthGridStartKey, toDateKey } from '../utils/dates';
 
 let count = 0;
 const fresh = () => createRepositories(new AppDB(`planning-${++count}-${Math.random()}`));
@@ -135,13 +135,29 @@ describe('date-based planning selectors', () => {
   it('limits upcoming to future schedules and respects the seven-day boundary', () => {
     const tasks = [
       task('tomorrow', { dueDate: '2026-11-07' }),
-      task('last-day', { startDate: '2026-11-13' }),
-      task('outside-week', { dueDate: '2026-11-14' }),
+      task('last-day', { startDate: '2026-11-12' }),
+      task('outside-week', { dueDate: '2026-11-13' }),
       task('no-date'),
       task('completed-future', { dueDate: '2026-11-08', status: 'done' }),
     ];
     expect(selectUpcomingTasks(tasks, today).map((item) => item.id)).toEqual(['tomorrow', 'last-day']);
     expect(selectUpcomingTasks(tasks, today, 'all').map((item) => item.id)).toEqual(['tomorrow', 'last-day', 'outside-week']);
+  });
+
+  it('uses a rolling inclusive seven-date range for both Upcoming selectors', () => {
+    const tasks = [task('last-day', { dueDate: '2026-11-14' }), task('next-day', { dueDate: '2026-11-15' })];
+    expect(selectUpcomingTasks(tasks, '2026-11-08').map(({ id }) => id)).toEqual(['last-day']);
+    expect(weeklyAgenda(tasks, '2026-11-08').map(({ date }) => date)).toEqual([
+      '2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14',
+    ]);
+    expect(weeklyAgenda(tasks, '2026-11-08').map(({ open }) => open)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it('starts month grids on Monday across Sunday starts, leap years and year transitions', () => {
+    expect(monthGridStartKey('2023-01-01')).toBe('2022-12-26'); // Sunday start
+    expect(monthGridStartKey('2024-01-01')).toBe('2024-01-01'); // Monday start
+    expect(monthGridStartKey('2024-02-29')).toBe('2024-01-29'); // Leap February
+    expect(monthGridStartKey('2025-01-01')).toBe('2024-12-30'); // Year transition
   });
 
   it('builds a seven-day agenda with task counts and no duplicate task entries', () => {

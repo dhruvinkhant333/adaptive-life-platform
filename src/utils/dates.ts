@@ -21,3 +21,8 @@ export const weekStartDateKey = (key: string): string => {
   const weekday = date.getUTCDay();
   return addDays(key, -((weekday + 6) % 7));
 };
+/** Monday-first grid start for the month containing a date-only key. */
+export const monthGridStartKey = (key: string): string => {
+  const firstOfMonth = `${key.slice(0, 7)}-01`;
+  return weekStartDateKey(firstOfMonth);
+};

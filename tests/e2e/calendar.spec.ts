@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+const responsiveWidths = [320, 375, 390, 768, 1280, 1440];
+
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -68,6 +70,66 @@ test('month view exposes seven separated columns, week boundaries, today and out
   await expect(page.locator('[role="cell"][aria-current="date"]')).toHaveCount(1);
   expect(await page.locator('.calendar-day-other').count()).toBeGreaterThan(0);
 });
+
+test('month grid starts Monday for Sunday, Monday, leap-year and year-transition months', async ({ page }) => {
+  const cases = [
+    ['2023-01-01', '2022-12-26'],
+    ['2024-01-01', '2024-01-01'],
+    ['2024-02-29', '2024-01-29'],
+    ['2025-01-01', '2024-12-30'],
+  ];
+  for (const [month, expectedMonday] of cases) {
+    await page.goto(`/plan/calendar?date=${month}&view=month&categories=`);
+    await expect(page.locator('[role="row"][aria-label^="Week"]').first().locator('[role="cell"][data-date]').first()).toHaveAttribute('data-date', expectedMonday);
+  }
+});
+
+for (const width of responsiveWidths) {
+  test(`Calendar remains accessible and contained at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/plan/calendar?date=${today()}&view=month`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    if (width <= 640) {
+      const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+      await expect(nav.getByRole('link', { name: 'Plan' })).toBeVisible();
+    } else {
+      const nav = page.getByRole('complementary', { name: 'Main navigation' });
+      await expect(nav).toBeVisible();
+      await expect(nav.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
+    }
+
+    const searchAction = page.getByRole('button', { name: 'Search (Control K)' });
+    await expect(searchAction).toBeVisible();
+    await expect(searchAction).toBeEnabled();
+    await searchAction.click();
+    await expect(page.getByRole('combobox', { name: 'Search your workspace' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const quickAdd = page.getByRole('button', { name: 'Quick Add task' });
+    await expect(quickAdd).toBeVisible();
+    await expect(quickAdd).toBeEnabled();
+    await quickAdd.click();
+    const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+    await expect(dialog.getByRole('textbox', { name: 'Task title', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+    await expect(page.getByRole('button', { name: 'Month' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agenda' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeVisible();
+    await expect(page.getByRole('table')).toBeVisible();
+    const contained = await page.locator('.calendar-surface').evaluate((surface) => {
+      const grid = surface.querySelector('[role="table"]');
+      if (!grid) return { present: false };
+      const bounds = grid.getBoundingClientRect();
+      const container = surface.getBoundingClientRect();
+      return { present: true, overflow: surface.scrollWidth - surface.clientWidth, gridWidth: bounds.width, containerWidth: container.width, leftOffset: bounds.left - container.left, rightOverflow: bounds.right - container.right };
+    });
+    expect(contained, JSON.stringify(contained)).toMatchObject({ present: true, overflow: 0, rightOverflow: expect.any(Number) });
+    expect((contained as { rightOverflow: number }).rightOverflow).toBeLessThanOrEqual(1);
+  });
+}
 
 test('calendar filters preserve the single filtered-empty state', async ({ page }) => {
   await page.goto(`/plan/calendar?date=${today()}&view=agenda`);

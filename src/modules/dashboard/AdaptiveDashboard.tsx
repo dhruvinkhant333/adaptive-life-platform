@@ -11,7 +11,7 @@ import { PRESET_LABELS } from '../../data/presets';
 import { WIDGET_META } from '../../data/widgets';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
 import type { CalendarEntry, CalendarRangeResult } from '../../features/calendar';
-import { addDays, toDateKey, weekStartDateKey } from '../../utils/dates';
+import { addDays, monthGridStartKey, toDateKey, weekStartDateKey } from '../../utils/dates';
 import { setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
 import { remainingMs } from '../../utils/timer';
 import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
@@ -27,10 +27,7 @@ const formatLongDate = (key: string) => new Intl.DateTimeFormat(undefined, { wee
 const formatShortDate = (key: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(dateAtNoon(key));
 const monthStart = (date: Date) => toDateKey(new Date(date.getFullYear(), date.getMonth(), 1));
 const monthEnd = (date: Date) => toDateKey(new Date(date.getFullYear(), date.getMonth() + 1, 0));
-const gridStartFor = (monthDate: Date) => {
-  const first = monthStart(monthDate);
-  return addDays(first, -((dateAtNoon(first).getDay() + 6) % 7));
-};
+const gridStartFor = (monthDate: Date) => monthGridStartKey(monthStart(monthDate));
 
 export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const tasks = useTaskStore((state) => state.tasks);
@@ -326,7 +323,7 @@ function formatEventTime(entry: CalendarEntry): string {
 function UpNext({ entries, selectedDate }: { entries: CalendarEntry[]; selectedDate: string }) {
   const upcoming = entries.filter((entry) => entry.sourceType === 'personalEvent' && entry.endDate >= selectedDate)
     .sort((left, right) => left.startDate.localeCompare(right.startDate) || Number(left.allDay) - Number(right.allDay)).slice(0, 2);
-  if (!upcoming.length) return <p className="alp-up-next-empty">Nothing else is scheduled in this visible month.</p>;
+  if (!upcoming.length) return <p className="alp-up-next-empty">No personal events scheduled this month.</p>;
   return <div className="alp-up-next-list">{upcoming.map((entry) => {
     const label = entry.startDate < selectedDate ? 'In progress' : entry.startDate === selectedDate ? 'Today' : formatShortDate(entry.startDate);
     const kind = 'Event';

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+const responsiveWidths = [320, 375, 390, 768, 1280, 1440];
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
@@ -77,12 +79,62 @@ test('desktop Calendar navigation, Quick capture naming, and daily task region r
   await expect(todayTasks.getByRole('link', { name: /^One daily task/ })).toBeVisible();
   const upNext = page.locator('.alp-up-next-card');
   await expect(upNext.getByText('One daily task', { exact: true })).toHaveCount(0);
+  await expect(upNext).toContainText('No personal events scheduled this month.');
+  await expect(upNext.getByRole('link', { name: /Calendar/ })).toHaveAttribute('href', /\/plan\/calendar/);
 
   if ((page.viewportSize()?.width ?? 0) >= 768) await desktopCalendarLink.click();
   else await page.goto('/plan/calendar');
   await expect(page).toHaveURL(/\/plan\/calendar/);
   await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
 });
+
+for (const width of responsiveWidths) {
+  test(`Today workspace remains usable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    if (width <= 640) {
+      const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+      await expect(nav.getByRole('link', { name: 'Today' })).toBeVisible();
+    } else {
+      const nav = page.getByRole('complementary', { name: 'Main navigation' });
+      await expect(nav).toBeVisible();
+      await expect(nav.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+    }
+
+    const searchAction = page.getByRole('button', { name: 'Search (Control K)' });
+    await expect(searchAction).toBeVisible();
+    await expect(searchAction).toBeEnabled();
+    await searchAction.click();
+    await expect(page.getByRole('combobox', { name: 'Search your workspace' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const quickAdd = page.getByRole('button', { name: 'Quick Add task' });
+    await expect(quickAdd).toBeVisible();
+    await expect(quickAdd).toBeEnabled();
+    await quickAdd.click();
+    const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+    await expect(dialog.getByRole('textbox', { name: 'Task title', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+    const taskRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+    await expect(taskRegion).toBeVisible();
+    const capture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+    await expect(capture).toBeVisible();
+    await expect(capture).toBeEnabled();
+
+    const sideWidgets = page.locator('.alp-mini-calendar, .alp-focus-card');
+    await expect(sideWidgets).toHaveCount(2);
+    const containment = await sideWidgets.evaluateAll((elements) => elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      const parent = element.parentElement!.getBoundingClientRect();
+      return { left: box.left >= parent.left - 1, right: box.right <= parent.right + 1, width: element.scrollWidth <= element.clientWidth + 1 };
+    }));
+    expect(containment).toEqual([{ left: true, right: true, width: true }, { left: true, right: true, width: true }]);
+  });
+}
 
 test('search stays usable as results update and appearance persists after reload', async ({ page }) => {
   await page.keyboard.press('Control+k');
@@ -476,7 +528,16 @@ test('Upcoming shows future work and overdue tasks can be rescheduled', async ({
 
   await page.goto('/plan/upcoming');
   await expect(page.getByText('Future responsibility')).toBeVisible();
-  await expect(page.getByText('This week')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next 7 days' })).toBeVisible();
+  const rollingDates = await page.locator('.weekly-agenda-day time').evaluateAll((nodes) => nodes.map((node) => (node as HTMLTimeElement).dateTime));
+  const expectedDates = await page.evaluate(() => Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setDate(date.getDate() + index);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }));
+  expect(rollingDates).toEqual(expectedDates);
+  await expect(page.locator('.weekly-agenda-day').filter({ has: page.locator(`time[datetime="${dates.future}"]`) })).toContainText('1 open · 0 done');
   await page.goto('/plan/overdue');
   await expect(page.getByText('Reschedule this responsibility')).toBeVisible();
   await expect(page.getByText('1 day late')).toBeVisible();

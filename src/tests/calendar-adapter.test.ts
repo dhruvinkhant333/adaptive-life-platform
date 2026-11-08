@@ -92,4 +92,20 @@ describe('calendar FullCalendar adapter', () => {
     }] }));
     expect(events[0].extendedProps).toMatchObject({ sourceCategory: null });
   });
+
+  it('retains task and personal event entries beside aggregated same-day habits', () => {
+    const date = '2026-12-29';
+    const habit = (id: string) => ({
+      id: `habit:${id}:${date}`, sourceType: 'habit' as const, sourceId: id, title: id, category: 'habits' as const,
+      startDate: date, endDate: date, allDay: true, sourceCategory: 'daily' as const, status: 'scheduled-today' as const,
+      scheduleType: 'daily' as const, archived: false, isFuture: false, checkedIn: false,
+    });
+    const task = { id: 'task:t', sourceType: 'task' as const, sourceId: 't', title: 'Task', category: 'tasks' as const, startDate: date, endDate: date, allDay: true, sourceCategory: 'personal' as const, status: 'open' as const, planningStatus: 'planned' as const, priority: 'medium' as const };
+    const event = { id: 'personal-event:e', sourceType: 'personalEvent' as const, sourceId: 'e', title: 'Appointment', category: 'personalEvents' as const, startDate: date, endDate: date, allDay: true, sourceCategory: 'appointment' as const, eventCategory: 'appointment' as const };
+    const events = calendarEntriesToEvents(result({ entries: [habit('read'), habit('walk'), task, event] }));
+    expect(events).toHaveLength(3);
+    expect(events.map(({ id }) => id)).toEqual(['habit-day:2026-12-29', 'personal-event:e', 'task:t']);
+    expect(events[0].extendedProps).toMatchObject({ habitCount: 2, habitIds: ['read', 'walk'] });
+    expect(events.map(({ extendedProps }) => extendedProps?.sourceType)).toEqual(['habit', 'personalEvent', 'task']);
+  });
 });

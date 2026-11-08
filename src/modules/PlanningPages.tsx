@@ -55,7 +55,7 @@ export function UpcomingPage({ data, notify }: PlanningPageProps) {
     <PlanningHeader title="Upcoming" detail="See what is scheduled ahead. Dates stay optional." />
     <PlanningNavigation />
     <div className="weekly-agenda panel">
-      <div className="panel-heading"><div><h2>This week</h2><p>A flexible seven-day look at due dates and start dates.</p></div><b>{agenda.reduce((sum, day) => sum + day.open, 0)} open · {agenda.reduce((sum, day) => sum + day.completed, 0)} done</b></div>
+      <div className="panel-heading"><div><h2>Next 7 days</h2><p>A rolling seven-day look at due dates and start dates.</p></div><b>{agenda.reduce((sum, day) => sum + day.open, 0)} open · {agenda.reduce((sum, day) => sum + day.completed, 0)} done</b></div>
       <div className="weekly-agenda-days">{agenda.map((day) => <div className="weekly-agenda-day" key={day.date}>
         <time dateTime={day.date}>{new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' }).format(new Date(`${day.date}T12:00:00`))}</time>
         <span>{day.open} open · {day.completed} done</span>
