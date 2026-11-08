@@ -1,5 +1,18 @@
-import type { Task } from '../data/schemas';
+import type { Habit, HabitLog, HabitSchedule, Task } from '../data/schemas';
 import { addDays, toDateKey, weekStartDateKey } from './dates';
+import { dailyTaskProgress } from './dailyProgress';
+import { habitIsScheduledOnDate, habitScheduleForDate } from './habits';
+
+export function deriveDashboardMetrics(tasks: Task[], habits: Habit[], schedules: HabitSchedule[], logs: HabitLog[], todayKey: string) {
+  const taskProgress = dailyTaskProgress(tasks, todayKey);
+  const scheduledHabits = habits.filter((habit) =>
+    habitIsScheduledOnDate(habit.id, schedules, todayKey) && habitScheduleForDate(habit.id, schedules, todayKey)?.type !== 'weeklyTarget',
+  );
+  const doneHabits = scheduledHabits.filter((habit) => logs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
+  const flexibleHabits = habits.filter((habit) => habitScheduleForDate(habit.id, schedules, todayKey)?.type === 'weeklyTarget');
+  const weeklyTasks = completedTasksThisWeek(tasks, new Date(`${todayKey}T12:00:00`));
+  return { taskProgress, scheduledHabits, doneHabits, flexibleHabits, weeklyTasks };
+}
 
 export type TodayFocus = { date: string; taskIds: string[] };
 

@@ -36,8 +36,8 @@ describe('navigation data', () => {
     expect(visibleModules(['community']).some((m) => m.id === 'community')).toBe(false);
   });
   it('keeps desktop Today and Discover while honoring hidden core modules', () => {
-    expect(DESKTOP_NAV.map((n) => n.path)).toEqual(['/', '/plan', '/habits', '/focus', '/discover']);
-    expect(visibleDesktopNav(['plan', 'habits']).map((n) => n.path)).toEqual(['/', '/focus', '/discover']);
+    expect(DESKTOP_NAV.map((n) => n.path)).toEqual(['/', '/plan', '/plan/calendar', '/habits', '/focus', '/discover']);
+    expect(visibleDesktopNav(['plan', 'habits']).map((n) => n.path)).toEqual(['/', '/plan/calendar', '/focus', '/discover']);
   });
 });
 describe('contrast', () => {

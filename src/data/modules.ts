@@ -22,6 +22,7 @@ export const MOBILE_NAV = [
 export const DESKTOP_NAV = [
   { id: 'today', label: 'Today', path: '/', moduleId: null },
   { id: 'plan', label: 'Plan', path: '/plan', moduleId: 'plan' },
+  { id: 'calendar', label: 'Calendar', path: '/plan/calendar', moduleId: null },
   { id: 'habits', label: 'Habits', path: '/habits', moduleId: 'habits' },
   { id: 'focus', label: 'Focus', path: '/focus', moduleId: 'focus' },
   { id: 'discover', label: 'Discover', path: '/discover', moduleId: null },

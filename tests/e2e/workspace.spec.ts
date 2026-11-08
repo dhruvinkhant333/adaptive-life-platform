@@ -61,6 +61,29 @@ test('mobile Discover opens the module hub and More opens secondary destinations
   await expect(page.getByRole('link', { name: /Settings & customization/ })).toBeVisible();
 });
 
+test('desktop Calendar navigation, Quick capture naming, and daily task region remain distinct', async ({ page }) => {
+  const desktopCalendarLink = page.locator('.sidebar').getByRole('link', { name: 'Calendar', exact: true });
+  if ((page.viewportSize()?.width ?? 0) >= 768) await expect(desktopCalendarLink).toBeVisible();
+  const quickCapture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+  await expect(quickCapture).toBeVisible();
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+  await expect(dialog.getByRole('textbox', { name: 'Task title', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+  await quickCapture.fill('One daily task');
+  await quickCapture.press('Enter');
+  const todayTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  await expect(todayTasks.getByRole('link', { name: /^One daily task/ })).toBeVisible();
+  const upNext = page.locator('.alp-up-next-card');
+  await expect(upNext.getByText('One daily task', { exact: true })).toHaveCount(0);
+
+  if ((page.viewportSize()?.width ?? 0) >= 768) await desktopCalendarLink.click();
+  else await page.goto('/plan/calendar');
+  await expect(page).toHaveURL(/\/plan\/calendar/);
+  await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
+});
+
 test('search stays usable as results update and appearance persists after reload', async ({ page }) => {
   await page.keyboard.press('Control+k');
   const search = page.getByRole('combobox', { name: 'Search your workspace' });
@@ -198,7 +221,7 @@ test('Today keeps focus markers inside the same task list and shares them across
     await expect(page.getByText('Task created successfully.')).toBeVisible();
   }
 
-  const todayTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  const todayTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
   await expect(todayTasks).toBeVisible();
   await expect(page.getByRole('region', { name: 'Today’s Focus' })).toHaveCount(0);
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
@@ -210,13 +233,50 @@ test('Today keeps focus markers inside the same task list and shares them across
 
   await page.getByLabel('Experience preset').selectOption('analyst');
   await page.reload();
-  const restoredTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  const restoredTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
     await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
     await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
   }
   await restoredTasks.getByRole('button', { name: 'Remove Focus A from focus' }).click();
   await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
+});
+
+test('non-today Focus controls cannot alter today’s existing marker', async ({ page }) => {
+  const dates = await page.evaluate(() => {
+    const format = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowLabel = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${format(tomorrow)}T12:00:00`));
+    return { today: format(today), tomorrow: format(tomorrow), tomorrowLabel };
+  });
+  const addTask = async (title: string, dueDate: string) => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+    await dialog.getByLabel('Task title', { exact: true }).fill(title);
+    await dialog.getByLabel('Due date Optional').fill(dueDate);
+    await dialog.getByRole('button', { name: 'Create task' }).click();
+    await expect(dialog).not.toBeVisible();
+  };
+  await addTask('Today focus stays selected', dates.today);
+  await addTask('Future task cannot be focused', dates.tomorrow);
+
+  const todayRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+  await todayRegion.getByRole('button', { name: 'Mark Today focus stays selected as focus', exact: true }).click();
+  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true });
+  await expect(todayMarker).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
+  const otherDateRegion = page.getByRole('region', { name: 'Daily plan', exact: true });
+  await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
+  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Mark Future task cannot be focused as focus', exact: true });
+  await expect(disabledMarker).toBeDisabled();
+  await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
+  await disabledMarker.dispatchEvent('click');
+
+  await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
@@ -386,7 +446,7 @@ test('capture an Inbox task, organize it into a project, and see it on Today', a
   await page.getByRole('button', { name: 'Add to plan' }).click();
   await expect(page.getByRole('status')).toContainText('Task added to your plan.');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Tasks for today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Today's tasks" })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Plan a review session' })).toBeVisible();
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Task } from '../data/schemas';
-import { completedTasksThisWeek, focusForDate, resolveFocusTasks, toggleFocusTask } from '../utils/dashboardMetrics';
+import type { Habit, HabitLog, HabitSchedule, Task } from '../data/schemas';
+import { completedTasksThisWeek, deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../utils/dashboardMetrics';
 import { dailyTaskProgress } from '../utils/dailyProgress';
 import { defaultWidgets } from '../data/presets';
 import { availableWidgets } from '../features/customization/layoutOps';
@@ -8,6 +8,10 @@ import { PreferencesSchema } from '../data/schemas';
 import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
 import { AppDB } from '../data/db';
 import { createRepositories } from '../data/repositories/dexie';
+import type { AppData } from '../app/types';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { WidgetContent } from '../modules/dashboard/Dashboard';
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
   id, title: id, planningStatus: 'planned', priority: 'medium', category: 'personal', dueDate: null,
@@ -49,6 +53,50 @@ describe('Today’s Focus selections', () => {
 });
 
 describe('daily overview and weekly task activity', () => {
+  it('derives non-zero task and habit metrics for dashboard widgets from current records', () => {
+    const today = '2026-11-09';
+    const scheduledHabit: Habit = { id: 'daily', name: 'Daily reading', description: '', frequency: 'daily', weeklyTarget: 7, archived: false, createdAt: 1, updatedAt: 1 };
+    const flexibleHabit: Habit = { id: 'flexible', name: 'Weekly review', description: '', frequency: 'weekly', weeklyTarget: 3, archived: false, createdAt: 1, updatedAt: 1 };
+    const schedules: HabitSchedule[] = [
+      { id: 'daily-schedule', habitId: 'daily', type: 'daily', effectiveFrom: '2026-11-01', effectiveTo: null, createdAt: 1 },
+      { id: 'flexible-schedule', habitId: 'flexible', type: 'weeklyTarget', weeklyTarget: 3, effectiveFrom: '2026-11-01', effectiveTo: null, createdAt: 1 },
+    ];
+    const logs: HabitLog[] = [{ id: 'daily-log', habitId: 'daily', date: today, createdAt: 2 }];
+    const metrics = deriveDashboardMetrics([
+      task('completed-today', { dueDate: today, status: 'done', completedAt: new Date(2026, 10, 9, 12).getTime() }),
+      task('overdue-task', { dueDate: '2026-11-08' }),
+      task('undated-task'),
+    ], [scheduledHabit, flexibleHabit], schedules, logs, today);
+
+    expect(metrics.taskProgress.completedScheduledToday.map(({ id }) => id)).toEqual(['completed-today']);
+    expect(metrics.taskProgress.overdue.map(({ id }) => id)).toEqual(['overdue-task']);
+    expect(metrics.taskProgress.withoutDueDate.map(({ id }) => id)).toEqual(['undated-task']);
+    expect(metrics.scheduledHabits.map(({ id }) => id)).toEqual(['daily']);
+    expect(metrics.doneHabits).toBe(1);
+    expect(metrics.flexibleHabits.map(({ id }) => id)).toEqual(['flexible']);
+    expect(metrics.weeklyTasks.find(({ date }) => date === today)?.count).toBe(1);
+
+    const data = { activeFocus: null, habitLogs: logs, habitSchedules: schedules } as AppData;
+    const widgetProps = {
+      data, completedToday: metrics.taskProgress.completedScheduledToday.length, scheduledToday: metrics.taskProgress.scheduledToday.length,
+      completedAnyToday: metrics.taskProgress.completedToday.length, overdueCount: metrics.taskProgress.overdue.length,
+      undatedCount: metrics.taskProgress.withoutDueDate.length, noDatesCount: metrics.taskProgress.withoutAnyDates.length,
+      doneHabits: metrics.doneHabits, flexibleHabits: metrics.flexibleHabits, scheduledHabits: metrics.scheduledHabits,
+      weeklyTasks: metrics.weeklyTasks, todayKey: today, onQuickAdd: () => undefined,
+    };
+    const overview = renderToStaticMarkup(createElement(WidgetContent, {
+      ...widgetProps, widget: { id: 'welcome', type: 'welcome', size: 'md', options: {} },
+    }));
+    const habits = renderToStaticMarkup(createElement(WidgetContent, {
+      ...widgetProps, widget: { id: 'habits', type: 'habits', size: 'md', options: {} },
+    }));
+    expect(overview).toContain('1 tasks scheduled today; 1 completed from today’s plan.');
+    expect(overview).toContain('Scheduled habits today: 1 of 1 checked in');
+    expect(overview).toContain('Flexible weekly goals: 1');
+    expect(habits).toContain('1/1 scheduled');
+    expect(habits).toContain('Daily reading');
+  });
+
   it('separates scheduled completion, completed today, overdue and open undated tasks', () => {
     const today = '2026-11-09';
     const result = dailyTaskProgress([

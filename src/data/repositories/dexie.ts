@@ -17,7 +17,7 @@ import { personalEventOccursWithin } from '../../utils/personalEvents';
 import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  id: 'prefs', theme: 'dark', accent: '#3B82F6', density: 'comfortable', fontScale: 1,
+  id: 'prefs', theme: 'light', accent: '#168C78', density: 'comfortable', fontScale: 1,
   reducedMotion: false, hiddenModules: [], preset: 'balanced', showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
 };
 

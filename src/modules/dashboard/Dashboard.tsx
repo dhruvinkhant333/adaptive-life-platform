@@ -10,10 +10,9 @@ import { WIDGET_META } from '../../data/widgets';
 import type { Task, WidgetConfig } from '../../data/schemas';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
 import { toDateKey, weekStartDateKey } from '../../utils/dates';
-import { dailyTaskProgress } from '../../utils/dailyProgress';
 import { selectTodayTasks, setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
-import { habitIsScheduledOnDate, habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
-import { completedTasksThisWeek, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
+import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
+import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
 import { Link } from 'react-router-dom';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
@@ -33,11 +32,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const todayFocus = { ...savedFocus, taskIds: focusedTasks.map((task) => task.id) };
   const focusedIds = new Set(todayFocus.taskIds);
   const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday), [showCompletedToday, tasks, todayKey]);
-  const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
-  const todayHabits = data.habits.filter((habit) => habitIsScheduledOnDate(habit.id, data.habitSchedules, todayKey) && habitScheduleForDate(habit.id, data.habitSchedules, todayKey)?.type !== 'weeklyTarget');
-  const doneHabits = todayHabits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
-  const weeklyTasks = useMemo(() => completedTasksThisWeek(tasks), [tasks, todayKey]);
-  const flexibleHabits = data.habits.filter((habit) => habitScheduleForDate(habit.id, data.habitSchedules, todayKey)?.type === 'weeklyTarget');
+  const { taskProgress, scheduledHabits: todayHabits, doneHabits, weeklyTasks, flexibleHabits } = useMemo(
+    () => deriveDashboardMetrics(tasks, data.habits, data.habitSchedules, data.habitLogs, todayKey),
+    [data.habitLogs, data.habitSchedules, data.habits, tasks, todayKey],
+  );
   const toggleTodayFocus = (taskId: string) => {
     const task = tasks.find((item) => item.id === taskId);
     if (!task) return;
@@ -185,7 +183,7 @@ function TodayPlanCard({ tasks, total, completed, overdue, focusedIds, showCompl
   </section>;
 }
 
-function WidgetContent({ widget, data, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd }: {
+export function WidgetContent({ widget, data, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd }: {
   widget: WidgetConfig; data: AppData;
   completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; noDatesCount: number; doneHabits: number; flexibleHabits: AppData['habits']; scheduledHabits: AppData['habits']; weeklyTasks: { date: string; count: number }[]; todayKey: string; onQuickAdd(): void;
 }) {
