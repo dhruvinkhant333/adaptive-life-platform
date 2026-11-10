@@ -16,11 +16,17 @@ import {
 } from '../utils/habits';
 import { habitScheduleAppliesOnDate } from '../utils/habitSchedules';
 import { Modal } from '../components/dialogs/Modal';
+import { PageHeader } from '../components/PageHeader';
 
 export function PlanPage({ data, onQuickAdd, notify }: { data: AppData; onQuickAdd(): void; notify(message: string): void }) {
   const tasks = useTaskStore((state) => state.tasks);
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Your tasks</h1><p className="subheading">Keep the next useful step clear and manageable.</p></div><div className="heading-actions"><Link className="button secondary" to="/plan/projects">Projects</Link><button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add task</button></div></div>
+    <PageHeader
+      eyebrow="PLAN & ORGANIZE"
+      title="Your tasks"
+      subtitle="Keep the next useful step clear and manageable."
+      actions={<><Link className="button secondary" to="/plan/projects">Projects</Link><button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add task</button></>}
+    />
     <PlanningNavigation />
     <TaskWorkspaceList tasks={tasks} projects={data.projects} data={data} notify={notify} completedContext="allTasks" onQuickAdd={onQuickAdd} />
   </section>;
@@ -185,7 +191,11 @@ export function HabitsPage({ data }: { data: AppData }) {
     .filter((schedule) => schedule.habitId === habitId && schedule.effectiveFrom > today)
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">HABITS & ROUTINES</p><h1>Small things, often.</h1><p className="subheading">Progress comes from showing up, not from perfect streaks.</p></div></div>
+    <PageHeader
+      eyebrow="HABITS & ROUTINES"
+      title="Small things, often."
+      subtitle="Progress comes from showing up, not from perfect streaks."
+    />
     {statusMessage && <p className="inline-notice" role="status">{statusMessage}</p>}
     <div className="page-columns">
       <div className="panel"><div className="panel-heading"><div><h2>Today’s check-in</h2><p>Each check-in creates a dated record that you can undo.</p></div><span className="count-pill">{todayHabits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === today)).length}/{todayHabits.length}</span></div>
@@ -366,7 +376,11 @@ export function FocusPage({ data }: { data: AppData }) {
   const display = `${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
   const run = (action: () => Promise<void>) => { void action().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer action failed.')); };
   return <section className="page focus-page">
-    <div className="page-heading"><div><p className="eyebrow">FOCUS</p><h1>One thing at a time.</h1><p className="subheading">A timer can support a routine; it cannot measure concentration.</p></div></div>
+    <PageHeader
+      eyebrow="FOCUS"
+      title="One thing at a time."
+      subtitle="A timer can support a routine; it cannot measure concentration."
+    />
     <div className="focus-layout"><div className="focus-main panel">
       <span className="focus-status">{active ? active.status === 'paused' ? 'PAUSED SESSION' : 'SESSION IN PROGRESS' : 'READY WHEN YOU ARE'}</span>
       <div className="focus-clock" aria-live="off">{display}</div>

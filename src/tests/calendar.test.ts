@@ -88,6 +88,33 @@ describe('task calendar projections', () => {
       expect.objectContaining({ sourceId: normal.id, startDate: '2026-11-01', endDate: '2026-11-10' }),
     ]));
   });
+
+  it('projects multi-day tasks across their inclusive start and due date range', async () => {
+    const { repositories } = fresh();
+    const multiDayTask = await repositories.tasks.create({
+      title: 'Five day workshop',
+      startDate: '2026-11-07',
+      dueDate: '2026-11-11',
+    });
+
+    const projected = await getCalendarRange(
+      repositories, { from: '2026-11-01', to: '2026-11-30', categories: ['tasks'] },
+    );
+    const entry = projected.entries.find((e) => e.sourceId === multiDayTask.id);
+    expect(entry).toBeDefined();
+    expect(entry).toMatchObject({
+      sourceId: multiDayTask.id,
+      startDate: '2026-11-07',
+      endDate: '2026-11-11',
+      allDay: true,
+    });
+
+    for (const day of ['2026-11-07', '2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11']) {
+      expect(entry!.startDate <= day && entry!.endDate >= day).toBe(true);
+    }
+    expect(entry!.startDate <= '2026-11-06' && entry!.endDate >= '2026-11-06').toBe(false);
+    expect(entry!.startDate <= '2026-11-12' && entry!.endDate >= '2026-11-12').toBe(false);
+  });
 });
 
 describe('habit day calendar projections', () => {

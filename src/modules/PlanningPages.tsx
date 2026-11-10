@@ -1,8 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useTaskStore } from '../app/providers/services';
 import type { AppData } from '../app/types';
+import { PageHeader } from '../components/PageHeader';
 import { TaskWorkspaceList } from './TaskWorkspaceList';
 import { TaskInputSchema } from '../data/schemas';
 import { toDateKey } from '../utils/dates';
@@ -99,12 +100,28 @@ function formatTaskTimestamp(timestamp: number): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
 }
 
-function PlanningHeader({ title, detail }: { title: string; detail: string }) {
-  return <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>{title}</h1><p className="subheading">{detail}</p></div></div>;
+function PlanningHeader({ title, detail, actions }: { title: string; detail: string; actions?: ReactNode }) {
+  return <PageHeader eyebrow="PLAN & ORGANIZE" title={title} subtitle={detail} actions={actions} />;
 }
 
 export function PlanningNavigation() {
-  return <nav className="planning-tabs" aria-label="Planning views">
+  const navRef = useRef<HTMLElement>(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const activeEl = nav.querySelector<HTMLElement>('a.active');
+    if (activeEl) {
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      if (activeRect.left < navRect.left || activeRect.right > navRect.right) {
+        activeEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }, [location.pathname]);
+
+  return <nav ref={navRef} className="planning-tabs" aria-label="Planning views">
     <NavLink to="/plan/inbox" end>Inbox</NavLink><NavLink to="/plan" end>All tasks</NavLink><NavLink to="/plan/upcoming" end>Upcoming</NavLink><NavLink to="/plan/overdue" end>Overdue</NavLink><NavLink to="/plan/projects">Projects</NavLink><NavLink to="/plan/calendar">Calendar</NavLink>
   </nav>;
 }

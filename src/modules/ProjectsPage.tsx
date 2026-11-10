@@ -5,6 +5,7 @@ import { repos } from '../app/providers/services';
 import type { AppData } from '../app/types';
 import { Modal } from '../components/dialogs/Modal';
 import { ProjectInputSchema, type Project, type ProjectInput } from '../data/schemas';
+import { PageHeader } from '../components/PageHeader';
 import { TaskWorkspaceList } from './TaskWorkspaceList';
 import { PlanningNavigation } from './PlanningPages';
 import { projectProgress } from '../utils/projectProgress';
@@ -102,7 +103,12 @@ export function ProjectsPage({ data, onQuickAdd, notify }: ProjectsPageProps) {
   }
 
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>Projects</h1><p className="subheading">Group related tasks when it helps. Your task list still works without projects.</p></div><button className="button primary" onClick={() => setDialogProject(null)}><Plus size={16} /> New project</button></div>
+    <PageHeader
+      eyebrow="PLAN & ORGANIZE"
+      title="Projects"
+      subtitle="Group related tasks when it helps. Your task list still works without projects."
+      actions={<button className="button primary" onClick={() => setDialogProject(null)}><Plus size={16} /> New project</button>}
+    />
     <PlanningNavigation />
     <div className="projects-toolbar">
       <div className="project-filter-tabs" role="group" aria-label="Project status">

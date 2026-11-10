@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowRight, BookOpen, Check, Compass, Settings2, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AppData } from '../app/types';
+import { PageHeader } from '../components/PageHeader';
 import { MODULES, visibleModules } from '../data/modules';
 import type { ModuleId } from '../data/schemas';
 import { PRESET_LABELS } from '../data/presets';
@@ -10,7 +11,12 @@ import { BackupPanel } from '../features/local-storage/BackupPanel';
 export function DiscoverPage({ data }: { data: AppData }) {
   const modules = visibleModules(data.preferences.hiddenModules);
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">DISCOVER</p><h1>Your module hub</h1><p className="subheading">Explore tools for planning, wellbeing, learning and personal growth.</p></div><Compass className="heading-mark" size={28} /></div>
+    <PageHeader
+      eyebrow="DISCOVER"
+      title="Your module hub"
+      subtitle="Explore tools for planning, wellbeing, learning and personal growth."
+      actions={<Compass className="heading-mark" size={28} />}
+    />
     <div className="module-grid">{modules.map((module) => <Link className="module-card" to={module.path} key={module.id}>
       <span className={`module-icon ${module.id}`}><ModuleIcon id={module.id} /></span><span className="module-status">{module.implemented ? <><Check size={12} /> Available</> : 'Preview'}</span>
       <h2>{module.label}</h2><p>{module.description}</p><span className="module-link">{module.implemented ? 'Open module' : 'Explore preview'} <ArrowRight size={14} /></span>
@@ -22,7 +28,11 @@ export function DiscoverPage({ data }: { data: AppData }) {
 
 export function MorePage({ data }: { data: AppData }) {
   return <section className="page">
-    <div className="page-heading"><div><p className="eyebrow">MORE</p><h1>More for your workspace</h1><p className="subheading">Secondary destinations, preferences and local data information.</p></div></div>
+    <PageHeader
+      eyebrow="MORE"
+      title="More for your workspace"
+      subtitle="Secondary destinations, preferences and local data information."
+    />
     <div className="more-list">
       <Link to="/settings" className="more-item"><span className="more-icon"><Settings2 /></span><span><b>Settings & customization</b><small>Appearance, presets, modules, accessibility and local data</small></span><ArrowRight /></Link>
       {MODULES.filter((module) => (module.group === 'More' || module.group === 'Connect') && !data.preferences.hiddenModules.includes(module.id)).map((module) => <Link to={module.path} className="more-item" key={module.id}><span className={`more-icon ${module.id}`}><ModuleIcon id={module.id} /></span><span><b>{module.label}</b><small>{module.description}</small></span><ArrowRight /></Link>)}
@@ -42,7 +52,11 @@ export function SettingsPage({ data }: { data: AppData }) {
     void save({ hiddenModules });
   };
   return <section className="page settings-page">
-    <div className="page-heading"><div><p className="eyebrow">PREFERENCES</p><h1>Settings</h1><p className="subheading">Make your workspace feel like yours. Changes save locally.</p></div></div>
+    <PageHeader
+      eyebrow="PREFERENCES"
+      title="Settings"
+      subtitle="Make your workspace feel like yours. Changes save locally."
+    />
     {notice && <p className="inline-notice" role="status">{notice}</p>}
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">{['Appearance', 'Dashboard', 'Experience presets', 'Modules', 'Notifications', 'Accessibility', 'Profile', 'Local data'].map((section) => <a key={section} href={`#settings-${section.toLowerCase().replaceAll(' ', '-')}`}>{section}</a>)}</nav>
@@ -66,7 +80,13 @@ export function SettingsPage({ data }: { data: AppData }) {
 }
 
 export function PreviewPage({ title, description }: { title: string; description: string }) {
-  return <section className="page"><div className="page-heading"><div><p className="eyebrow">MODULE PREVIEW</p><h1>{title}</h1><p className="subheading">{description}</p></div><BookOpen className="heading-mark" size={28} /></div>
+  return <section className="page">
+    <PageHeader
+      eyebrow="MODULE PREVIEW"
+      title={title}
+      subtitle={description}
+      actions={<BookOpen className="heading-mark" size={28} />}
+    />
     <div className="preview-card"><span className="preview-tag">Not implemented in v0.2</span><h2>This module is a preview</h2><p>This route is intentionally honest about its status. It does not create records or imply a connected service.</p><p>For now, use Plan, Habits and Focus for the workflows available in this milestone.</p></div>
   </section>;
 }

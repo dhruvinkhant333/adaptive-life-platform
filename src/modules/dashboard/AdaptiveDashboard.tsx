@@ -40,7 +40,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [calendarData, setCalendarData] = useState<CalendarRangeResult | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [draft, setDraft] = useState('');
-  const [quickDate, setQuickDate] = useState<'inbox' | 'selected' | 'today' | 'tomorrow' | 'week'>('selected');
+  const [quickDate, setQuickDate] = useState<'inbox' | 'today' | 'tomorrow' | 'week' | 'custom'>('today');
   const [editing, setEditing] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
   const [layoutName, setLayoutName] = useState('');
@@ -129,7 +129,6 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         const scheduled = dateAtNoon(dueDate);
         setMonthCursor(new Date(scheduled.getFullYear(), scheduled.getMonth(), 1));
       }
-      setQuickDate('selected');
       notify(dueDate ? `Task added for ${formatShortDate(dueDate)}.` : 'Task added to Inbox.');
     } catch (error) { data.showError(error instanceof Error ? error.message : 'Task could not be created.'); }
   };
@@ -138,7 +137,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     setSelectedDate(date);
     const parsed = dateAtNoon(date);
     setMonthCursor(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
-    setQuickDate('selected');
+    if (date === todayKey) setQuickDate('today');
+    else if (date === addDays(todayKey, 1)) setQuickDate('tomorrow');
+    else if (date === addDays(todayKey, 7)) setQuickDate('week');
+    else setQuickDate('custom');
   };
   const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(monthCursor);
   const toggleTodayFocus = (taskId: string) => {
@@ -189,12 +191,12 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
             <input aria-label="Quick capture task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task… press Enter to save" maxLength={200} />
             <button className="alp-capture-submit" type="submit" disabled={!draft.trim()} aria-label="Add task"><ArrowUpRight size={17} /></button>
           </form>
-          <div className="alp-capture-shortcuts" aria-label="Task date shortcuts">
-            <button type="button" className={quickDate === 'inbox' ? 'selected' : ''} onClick={() => setQuickDate('inbox')}><Inbox size={13} /> Inbox</button>
-            <button type="button" className={quickDate === 'today' ? 'selected' : ''} onClick={() => setQuickDate('today')}><CalendarDays size={13} /> Today</button>
-            <button type="button" className={quickDate === 'tomorrow' ? 'selected' : ''} onClick={() => setQuickDate('tomorrow')}>Tomorrow</button>
-            <button type="button" className={quickDate === 'week' ? 'selected' : ''} onClick={() => setQuickDate('week')}>Next week</button>
-            <button type="button" className="alp-advanced-add" onClick={onQuickAdd}>More options <ChevronDown size={13} /></button>
+          <div className="alp-capture-shortcuts" role="group" aria-label="Task date shortcuts">
+            <button type="button" className={quickDate === 'inbox' ? 'selected' : ''} aria-pressed={quickDate === 'inbox'} onClick={() => setQuickDate('inbox')}><Inbox size={13} /> Inbox</button>
+            <button type="button" className={quickDate === 'today' ? 'selected' : ''} aria-pressed={quickDate === 'today'} onClick={() => setQuickDate('today')}><CalendarDays size={13} /> Today</button>
+            <button type="button" className={quickDate === 'tomorrow' ? 'selected' : ''} aria-pressed={quickDate === 'tomorrow'} onClick={() => setQuickDate('tomorrow')}>Tomorrow</button>
+            <button type="button" className={quickDate === 'week' ? 'selected' : ''} aria-pressed={quickDate === 'week'} onClick={() => setQuickDate('week')}>Next week</button>
+            <button type="button" className="alp-advanced-add" onClick={() => { setQuickDate('custom'); onQuickAdd(); }}>More options <ChevronDown size={13} /></button>
           </div>
         </section>
 
