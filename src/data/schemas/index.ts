@@ -338,11 +338,24 @@ export const PreferencesSchema = z.object({
   }).nullable().default(null),
 });
 
-export const WidgetTypeSchema = z.enum(['welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests']);
+export const WidgetTypeSchema = z.enum([
+  'welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests',
+  'projectOverview', 'habitConsistency',
+]);
+export const WidgetGridSchema = z.object({
+  x: z.number().int().min(0).max(11),
+  y: z.number().int().min(0),
+  w: z.number().int().min(1).max(12),
+  h: z.number().int().min(1),
+}).refine((g) => g.x + g.w <= 12, {
+  message: 'Widget column span exceeds the 12-column grid limit',
+});
+
 export const WidgetConfigSchema = z.object({
   id: z.string(),
   type: WidgetTypeSchema,
   size: z.enum(['sm', 'md', 'lg']),
+  grid: WidgetGridSchema.optional(),
   options: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
 });
 /** id is `preset:<key>` for a preset's working layout or `custom:<uuid>` for a saved personal layout. */
@@ -380,5 +393,6 @@ export type Preferences = z.infer<typeof PreferencesSchema>;
 export type PresetKey = z.infer<typeof PresetKeySchema>;
 export type ModuleId = z.infer<typeof ModuleIdSchema>;
 export type WidgetType = z.infer<typeof WidgetTypeSchema>;
+export type WidgetGrid = z.infer<typeof WidgetGridSchema>;
 export type WidgetConfig = z.infer<typeof WidgetConfigSchema>;
 export type Layout = z.infer<typeof LayoutSchema>;

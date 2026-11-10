@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { Habit, HabitLog, HabitSchedule, Task } from '../data/schemas';
-import { completedTasksThisWeek, deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../utils/dashboardMetrics';
+import type { Habit, HabitLog, HabitSchedule, Project, Task } from '../data/schemas';
+import {
+  completedTasksThisWeek,
+  deriveDashboardMetrics,
+  focusForDate,
+  habitConsistencySummary,
+  projectOverviewSummary,
+  resolveFocusTasks,
+  toggleFocusTask,
+} from '../utils/dashboardMetrics';
 import { dailyTaskProgress } from '../utils/dailyProgress';
 import { defaultWidgets } from '../data/presets';
 import { availableWidgets } from '../features/customization/layoutOps';
@@ -12,6 +20,8 @@ import type { AppData } from '../app/types';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WidgetContent } from '../modules/dashboard/Dashboard';
+import { HabitConsistencyWidget, ProjectOverviewWidget, WeeklyProgressWidget } from '../modules/dashboard/widgets';
+import { MemoryRouter } from 'react-router-dom';
 
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
   id, title: id, planningStatus: 'planned', priority: 'medium', category: 'personal', dueDate: null,
@@ -151,5 +161,203 @@ describe('dashboard widget defaults', () => {
     expect(loaded).toMatchObject({ id: saved.id, name: saved.name, presetKey: saved.presetKey, widgets: saved.widgets });
     expect(loaded?.updatedAt).toBeGreaterThanOrEqual(saved.updatedAt);
     db.close();
+  });
+});
+
+describe('Phase A widgets: Project overview and Habit consistency', () => {
+  const project = (id: string, updates: Partial<Project> = {}): Project => ({
+    id,
+    name: `Project ${id}`,
+    description: `Description for ${id}`,
+    color: '#3B82F6',
+    status: 'active',
+    createdAt: 100,
+    updatedAt: 100,
+    archivedAt: null,
+    ...updates,
+  });
+
+  const habit = (id: string, updates: Partial<Habit> = {}): Habit => ({
+    id,
+    name: `Habit ${id}`,
+    description: `Habit description ${id}`,
+    frequency: 'daily',
+    weeklyTarget: 7,
+    archived: false,
+    createdAt: 100,
+    updatedAt: 100,
+    ...updates,
+  });
+
+  describe('Project overview calculations and component', () => {
+    it('accurately calculates progress and safely handles projects with zero tasks', () => {
+      const activeP1 = project('p1', { name: 'Active Project 1', color: '#10B981' });
+      const activeP2 = project('p2', { name: 'Zero Tasks Project', color: '#6366F1' });
+      const archivedP = project('p3', { name: 'Archived Project', status: 'archived', archivedAt: 200 });
+
+      const tasks = [
+        task('t1', { projectId: 'p1', status: 'done', completedAt: 150 }),
+        task('t2', { projectId: 'p1', status: 'done', completedAt: 160 }),
+        task('t3', { projectId: 'p1', status: 'open' }),
+        task('t4', { projectId: 'p3', status: 'open' }),
+      ];
+
+      const summary = projectOverviewSummary([activeP1, activeP2, archivedP], tasks);
+      expect(summary).toHaveLength(2); // archived project excluded
+
+      const p1Summary = summary.find((s) => s.project.id === 'p1');
+      expect(p1Summary).toEqual({
+        project: activeP1,
+        total: 3,
+        completed: 2,
+        percent: 67, // Math.round(2/3 * 100)
+      });
+
+      const p2Summary = summary.find((s) => s.project.id === 'p2');
+      expect(p2Summary).toEqual({
+        project: activeP2,
+        total: 0,
+        completed: 0,
+        percent: 0, // safe 0 without NaN
+      });
+    });
+
+    it('renders ProjectOverviewWidget with progress, links, and empty states', () => {
+      const activeP = project('alpha', { name: 'Alpha Project', color: '#EF4444' });
+      const tasks = [
+        task('t1', { projectId: 'alpha', status: 'done', completedAt: 100 }),
+        task('t2', { projectId: 'alpha', status: 'open' }),
+      ];
+
+      // With active projects
+      const html = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(ProjectOverviewWidget, { projects: [activeP], tasks })),
+      );
+      expect(html).toContain('Project overview');
+      expect(html).toContain('Alpha Project');
+      expect(html).toContain('50%');
+      expect(html).toContain('1 of 2 tasks complete');
+      expect(html).toContain('1 open');
+      expect(html).toContain('/plan/projects/alpha');
+
+      // Zero-task project rendering
+      const zeroTaskP = project('empty-proj', { name: 'Empty Project' });
+      const htmlZero = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(ProjectOverviewWidget, { projects: [zeroTaskP], tasks: [] })),
+      );
+      expect(htmlZero).toContain('Empty Project');
+      expect(htmlZero).toContain('0%');
+      expect(htmlZero).toContain('No tasks yet');
+
+      // Empty state when no active projects
+      const htmlEmpty = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(ProjectOverviewWidget, { projects: [], tasks: [] })),
+      );
+      expect(htmlEmpty).toContain('No active projects. Create a project in Plan to organize your work.');
+      expect(htmlEmpty).toContain('/plan/projects');
+    });
+  });
+
+  describe('Habit consistency calculations and component', () => {
+    it('accurately calculates streaks and weekly adherence', () => {
+      const today = '2026-11-10'; // Tuesday
+      const h1 = habit('h1', { name: 'Morning Run' });
+      const h2 = habit('h2', { name: 'Reading' });
+      const archivedH = habit('h3', { name: 'Old Habit', archived: true });
+
+      const schedules: HabitSchedule[] = [
+        { id: 's1', habitId: 'h1', type: 'daily', effectiveFrom: '2026-11-01', effectiveTo: null, createdAt: 1 },
+        { id: 's2', habitId: 'h2', type: 'weeklyTarget', weeklyTarget: 4, effectiveFrom: '2026-11-01', effectiveTo: null, createdAt: 1 },
+      ];
+
+      const logs: HabitLog[] = [
+        { id: 'l1', habitId: 'h1', date: '2026-11-10', createdAt: 1 },
+        { id: 'l2', habitId: 'h1', date: '2026-11-09', createdAt: 1 },
+        { id: 'l3', habitId: 'h1', date: '2026-11-08', createdAt: 1 },
+        { id: 'l4', habitId: 'h2', date: '2026-11-09', createdAt: 1 },
+      ];
+
+      const summary = habitConsistencySummary([h1, h2, archivedH], schedules, logs, today);
+      expect(summary).toHaveLength(2); // archived habit excluded
+
+      const h1Summary = summary.find((s) => s.habit.id === 'h1');
+      expect(h1Summary?.streak).toBe(3); // 10, 09, 08 consecutive
+      expect(h1Summary?.weeklyDone).toBe(2); // Monday Nov 9 and Tuesday Nov 10 are in this week
+      expect(h1Summary?.weeklyTarget).toBe(2); // 2 days elapsed this week (Mon, Tue) for daily schedule
+      expect(h1Summary?.weeklyRatio).toBe(1);
+
+      const h2Summary = summary.find((s) => s.habit.id === 'h2');
+      expect(h2Summary?.streak).toBe(1); // yesterday 09 logged, today 10 not logged
+      expect(h2Summary?.weeklyDone).toBe(1);
+      expect(h2Summary?.weeklyTarget).toBe(4);
+      expect(h2Summary?.weeklyRatio).toBe(0.25);
+    });
+
+    it('renders HabitConsistencyWidget with streaks, adherence, and empty states', () => {
+      const today = '2026-11-10';
+      const activeH = habit('meditation', { name: 'Meditation' });
+      const schedules: HabitSchedule[] = [
+        { id: 's-med', habitId: 'meditation', type: 'daily', effectiveFrom: '2026-11-01', effectiveTo: null, createdAt: 1 },
+      ];
+      const logs: HabitLog[] = [
+        { id: 'l1', habitId: 'meditation', date: today, createdAt: 1 },
+        { id: 'l2', habitId: 'meditation', date: '2026-11-09', createdAt: 1 },
+      ];
+
+      // With habits and logs
+      const html = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(HabitConsistencyWidget, { habits: [activeH], schedules, logs, todayKey: today })),
+      );
+      expect(html).toContain('Habit consistency');
+      expect(html).toContain('Meditation');
+      expect(html).toContain('2 days streak');
+      expect(html).toContain('100%');
+      expect(html).toContain('/habits');
+
+      // Habits exist but no logs
+      const htmlNoLogs = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(HabitConsistencyWidget, { habits: [activeH], schedules, logs: [], todayKey: today })),
+      );
+      expect(htmlNoLogs).toContain('0 days streak');
+      expect(htmlNoLogs).toContain('0 of 2 this week');
+      expect(htmlNoLogs).toContain('0%');
+
+      // Empty state when no habits
+      const htmlEmpty = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(HabitConsistencyWidget, { habits: [], schedules: [], logs: [], todayKey: today })),
+      );
+      expect(htmlEmpty).toContain('No active habits. Create a habit to start building a consistent routine.');
+    });
+  });
+
+  describe('WeeklyProgressWidget visual polish and rendering', () => {
+    it('renders Monday through Sunday rows with is-today highlighting and empty state', () => {
+      const today = '2026-11-10';
+      const weeklyTasks = [
+        { date: '2026-11-09', count: 3 },
+        { date: '2026-11-10', count: 1 },
+        { date: '2026-11-11', count: 0 },
+        { date: '2026-11-12', count: 0 },
+        { date: '2026-11-13', count: 0 },
+        { date: '2026-11-14', count: 0 },
+        { date: '2026-11-15', count: 0 },
+      ];
+
+      const html = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(WeeklyProgressWidget, { weeklyTasks, todayKey: today })),
+      );
+      expect(html).toContain('Weekly progress');
+      expect(html).toContain('4 completed');
+      expect(html).toContain('is-today');
+      expect(html).toContain('aria-label="Tuesday task completions"');
+      expect(html).toContain('/plan');
+
+      // Empty week
+      const emptyTasks = weeklyTasks.map((w) => ({ ...w, count: 0 }));
+      const htmlEmpty = renderToStaticMarkup(
+        createElement(MemoryRouter, null, createElement(WeeklyProgressWidget, { weeklyTasks: emptyTasks, todayKey: today })),
+      );
+      expect(htmlEmpty).toContain('No tasks completed this week yet. That can change whenever it suits you.');
+    });
   });
 });

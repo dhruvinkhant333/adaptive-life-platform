@@ -14,6 +14,7 @@ import { selectTodayTasks, setShowCompletedForContext, showCompletedForContext }
 import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
 import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
 import { Link } from 'react-router-dom';
+import { HabitConsistencyWidget, ProjectOverviewWidget, WeeklyProgressWidget } from './widgets';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
 
@@ -183,8 +184,8 @@ function TodayPlanCard({ tasks, total, completed, overdue, focusedIds, showCompl
   </section>;
 }
 
-export function WidgetContent({ widget, data, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd }: {
-  widget: WidgetConfig; data: AppData;
+export function WidgetContent({ widget, data, tasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd }: {
+  widget: WidgetConfig; data: AppData; tasks?: Task[];
   completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; noDatesCount: number; doneHabits: number; flexibleHabits: AppData['habits']; scheduledHabits: AppData['habits']; weeklyTasks: { date: string; count: number }[]; todayKey: string; onQuickAdd(): void;
 }) {
   const title = WIDGET_META[widget.type].title;
@@ -237,10 +238,9 @@ export function WidgetContent({ widget, data, completedToday, scheduledToday, co
       <span className="disclaimer">Elapsed time is not a measure of concentration.</span>
     </WidgetHeader>;
     case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Unavailable"><p className="widget-empty">Academic overview is unavailable until real academic records exist.</p></WidgetHeader>;
-    case 'weekly': return <WidgetHeader icon={<TrendingUp />} title={title} detail="This week">
-      <p className="muted-copy">Tasks completed each day this week (Monday–Sunday).</p>
-      {weeklyTasks.some((day) => day.count > 0) ? <ul className="weekly-task-summary">{weeklyTasks.map(({ date, count }) => <li key={date}><span>{new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(`${date}T12:00:00`))}</span><div className="weekly-count-track"><i style={{ width: `${Math.max(count ? 4 : 0, count / Math.max(...weeklyTasks.map((day) => day.count)) * 100)}%` }} /></div><b>{count}</b></li>)}</ul> : <p className="widget-empty">No tasks completed this week yet. That can change whenever it suits you.</p>}
-    </WidgetHeader>;
+    case 'weekly': return <WeeklyProgressWidget weeklyTasks={weeklyTasks} todayKey={todayKey} />;
+    case 'projectOverview': return <ProjectOverviewWidget projects={data.projects} tasks={tasks ?? data.tasks} />;
+    case 'habitConsistency': return <HabitConsistencyWidget habits={data.habits} schedules={data.habitSchedules} logs={data.habitLogs} todayKey={todayKey} />;
     case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="Unavailable"><p className="widget-empty">Key statistics are no longer shown because their counts duplicate your daily overview.</p></WidgetHeader>;
     case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Unavailable"><p className="widget-empty">Progression is optional and unavailable until connected to real records.</p></WidgetHeader>;
     case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Unavailable"><p className="widget-empty">Quests are unavailable until connected to real records.</p></WidgetHeader>;

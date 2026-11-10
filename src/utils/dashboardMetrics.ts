@@ -1,7 +1,8 @@
-import type { Habit, HabitLog, HabitSchedule, Task } from '../data/schemas';
+import type { Habit, HabitLog, HabitSchedule, Project, Task } from '../data/schemas';
 import { addDays, toDateKey, weekStartDateKey } from './dates';
 import { dailyTaskProgress } from './dailyProgress';
-import { habitIsScheduledOnDate, habitScheduleForDate } from './habits';
+import { currentStreak, habitIsScheduledOnDate, habitScheduleForDate, weeklyProgress } from './habits';
+import { projectProgress } from './projectProgress';
 
 export function deriveDashboardMetrics(tasks: Task[], habits: Habit[], schedules: HabitSchedule[], logs: HabitLog[], todayKey: string) {
   const taskProgress = dailyTaskProgress(tasks, todayKey);
@@ -47,4 +48,57 @@ export function completedTasksThisWeek(tasks: readonly Task[], today: Date | num
     if (date in counts) counts[date] += 1;
   }
   return days.map((date) => ({ date, count: counts[date] }));
+}
+
+export interface ProjectOverviewItem {
+  project: Project;
+  total: number;
+  completed: number;
+  percent: number;
+}
+
+export function projectOverviewSummary(
+  projects: readonly Project[],
+  tasks: readonly Task[],
+): ProjectOverviewItem[] {
+  return projects
+    .filter((project) => project.status === 'active')
+    .map((project) => {
+      const progress = projectProgress(project.id, tasks);
+      return {
+        project,
+        total: progress.total,
+        completed: progress.completed,
+        percent: progress.percent,
+      };
+    });
+}
+
+export interface HabitConsistencyItem {
+  habit: Habit;
+  streak: number;
+  weeklyDone: number;
+  weeklyTarget: number;
+  weeklyRatio: number;
+}
+
+export function habitConsistencySummary(
+  habits: readonly Habit[],
+  schedules: readonly HabitSchedule[],
+  logs: readonly HabitLog[],
+  todayKey: string,
+): HabitConsistencyItem[] {
+  const activeHabits = habits.filter((habit) => !habit.archived);
+  const weekStart = weekStartDateKey(todayKey);
+  return activeHabits.map((habit) => {
+    const streak = currentStreak(habit.id, logs as HabitLog[], todayKey);
+    const progress = weeklyProgress(habit, logs as HabitLog[], weekStart, schedules, todayKey);
+    return {
+      habit,
+      streak,
+      weeklyDone: progress.done,
+      weeklyTarget: progress.target,
+      weeklyRatio: progress.ratio,
+    };
+  });
 }

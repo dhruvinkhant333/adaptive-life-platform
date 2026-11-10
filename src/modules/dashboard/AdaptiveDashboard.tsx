@@ -251,26 +251,81 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       </aside>
     </div>
 
+    {activeWidgetConfigs.length > 0 && (
+      <section className="alp-extra-widgets" aria-label="Additional dashboard widgets">
+        <div className="alp-extra-widget-grid">
+          {activeWidgetConfigs.map((widget, index) => (
+            <article key={widget.id} id={`widget-${widget.type}`} className={`widget-card span-${widget.size}`}>
+              <WidgetContent
+                widget={widget}
+                data={data}
+                tasks={tasks}
+                completedToday={taskProgress.completedScheduledToday.length}
+                scheduledToday={taskProgress.scheduledToday.length}
+                completedAnyToday={taskProgress.completedToday.length}
+                overdueCount={taskProgress.overdue.length}
+                undatedCount={taskProgress.withoutDueDate.length}
+                noDatesCount={taskProgress.withoutAnyDates.length}
+                doneHabits={scheduledHabitsDone}
+                flexibleHabits={flexibleHabits}
+                scheduledHabits={scheduledHabits}
+                weeklyTasks={weeklyTasks}
+                todayKey={todayKey}
+                onQuickAdd={onQuickAdd}
+              />
+              {editing && (
+                <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
+                  <button
+                    className="icon-button"
+                    aria-label={`Move ${WIDGET_META[widget.type].title} up`}
+                    disabled={index === 0}
+                    onClick={() => change((current) => moveAdditionalWidget(current, widget.id, -1))}
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Move ${WIDGET_META[widget.type].title} down`}
+                    disabled={index === activeWidgetConfigs.length - 1}
+                    onClick={() => change((current) => moveAdditionalWidget(current, widget.id, 1))}
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                  <select
+                    aria-label={`Size of ${WIDGET_META[widget.type].title}`}
+                    value={widget.size}
+                    onChange={(event) =>
+                      change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))
+                    }
+                  >
+                    <option value="sm">Small</option>
+                    <option value="md">Medium</option>
+                    <option value="lg">Large</option>
+                  </select>
+                  <button
+                    className="icon-button danger-hover"
+                    aria-label={`Remove ${WIDGET_META[widget.type].title}`}
+                    onClick={() => change((current) => removeWidget(current, widget.id))}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+    )}
+
     <details className="alp-additional-widgets" open={editing} onToggle={(event) => setEditing((event.currentTarget as HTMLDetailsElement).open)}>
       <summary><span><Grip size={15} /> Additional dashboard widgets</span><span>{editing ? 'Close customization' : 'Optional information panels'}</span></summary>
       <div className="alp-widget-editor">
         <div className="editor-title"><div><h2>Personalize your workspace</h2><p>Your {PRESET_LABELS[data.preferences.preset]} layout remains saved separately.</p></div>
           <button className="button secondary" onClick={(event) => { event.preventDefault(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
         </div>
-        <div className="widget-library">
+        <div className="widget-library" aria-label="Dashboard library">
           {availableWidgets(data.widgets).filter((type) => !HIDDEN_CORE_WIDGETS.has(type)).map((type) => <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}><Plus size={15} /><span><b>{WIDGET_META[type].title}</b><small>{WIDGET_META[type].description}</small></span></button>)}
           {availableWidgets(data.widgets).filter((type) => !HIDDEN_CORE_WIDGETS.has(type)).length === 0 && <p className="muted-copy">All optional widgets are already in your layout.</p>}
-        </div>
-        <div className="alp-extra-widget-grid">
-          {activeWidgetConfigs.map((widget, index) => <article key={widget.id} className={`widget-card span-${widget.size}`}>
-            <WidgetContent widget={widget} data={data} completedToday={taskProgress.completedScheduledToday.length} scheduledToday={taskProgress.scheduledToday.length} completedAnyToday={taskProgress.completedToday.length} overdueCount={taskProgress.overdue.length} undatedCount={taskProgress.withoutDueDate.length} noDatesCount={taskProgress.withoutAnyDates.length} doneHabits={scheduledHabitsDone} flexibleHabits={flexibleHabits} scheduledHabits={scheduledHabits} weeklyTasks={weeklyTasks} todayKey={todayKey} onQuickAdd={onQuickAdd} />
-            <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
-              <button className="icon-button" aria-label={`Move ${WIDGET_META[widget.type].title} up`} disabled={index === 0} onClick={() => change((current) => moveAdditionalWidget(current, widget.id, -1))}><ArrowUp size={15} /></button>
-              <button className="icon-button" aria-label={`Move ${WIDGET_META[widget.type].title} down`} disabled={index === activeWidgetConfigs.length - 1} onClick={() => change((current) => moveAdditionalWidget(current, widget.id, 1))}><ArrowDown size={15} /></button>
-              <select aria-label={`Size of ${WIDGET_META[widget.type].title}`} value={widget.size} onChange={(event) => change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))}><option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option></select>
-              <button className="icon-button danger-hover" aria-label={`Remove ${WIDGET_META[widget.type].title}`} onClick={() => change((current) => removeWidget(current, widget.id))}><X size={15} /></button>
-            </div>
-          </article>)}
         </div>
         <div className="editor-bottom">
           <div className="personal-layouts">
