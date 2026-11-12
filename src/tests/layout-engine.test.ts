@@ -9,7 +9,9 @@ import { WIDGET_META } from '../data/widgets';
 import { loadPresetLayout, savePresetLayout } from '../features/customization/layoutService';
 import {
   calculateDragPreview,
+  calculateResizePreview,
   calculateSnapCoordinates,
+  calculateSnapDimensions,
   clampPosition,
   compactLayout,
   deriveCanonicalLayout,
@@ -779,6 +781,622 @@ describe('Phase 2A — Snapping Grid and Drag Preview Engine', () => {
     it('returns original list if draggedId does not exist', () => {
       const preview = calculateDragPreview(initialWidgets, 'unknown-id', { x: 3, y: 3 });
       expect(preview).toEqual(initialWidgets);
+    });
+  });
+});
+
+describe('Phase 2B.1 — Interactive Widget Resize Engine', () => {
+  const defaultLayout: WidgetConfig[] = [
+    { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+    { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 5 }, options: {} },
+    { id: 'w3', type: 'habitConsistency', size: 'md', grid: { x: 0, y: 4, w: 6, h: 4 }, options: {} },
+  ];
+
+  describe('Invalid Widget IDs and Empty Inputs', () => {
+    it('returns an unchanged copy if the widget id does not exist', () => {
+      const resized = resizeWidgetGrid(defaultLayout, 'non-existent', { w: 8, h: 6 });
+      expect(resized).toEqual(defaultLayout);
+      expect(resized).not.toBe(defaultLayout);
+    });
+
+    it('returns empty array when given an empty widgets list', () => {
+      const resized = resizeWidgetGrid([], 'w1', { w: 6, h: 4 });
+      expect(resized).toEqual([]);
+    });
+
+    it('preserves object identities of unaffected widgets', () => {
+      const resized = resizeWidgetGrid(defaultLayout, 'w1', { w: 6, h: 4 });
+      expect(resized.find((w) => w.id === 'w2')?.grid).toEqual(defaultLayout[1].grid);
+    });
+  });
+
+  describe('Minimum and Maximum Dimensions Constraints', () => {
+    it('clamps width and height to widget metadata minimums (e.g. focus minW: 3, minH: 3)', () => {
+      const focusWidget: WidgetConfig = {
+        id: 'f1',
+        type: 'focus',
+        size: 'sm',
+        grid: { x: 0, y: 0, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([focusWidget], 'f1', { w: 1, h: 1 });
+      const bounds = WIDGET_META.focus;
+      expect(resized[0].grid!.w).toBe(bounds.minW);
+      expect(resized[0].grid!.h).toBe(bounds.minH);
+    });
+
+    it('clamps width and height to widget metadata maximums (e.g. focus maxW: 6, maxH: 8)', () => {
+      const focusWidget: WidgetConfig = {
+        id: 'f1',
+        type: 'focus',
+        size: 'sm',
+        grid: { x: 0, y: 0, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([focusWidget], 'f1', { w: 12, h: 16 });
+      const bounds = WIDGET_META.focus;
+      expect(resized[0].grid!.w).toBe(bounds.maxW);
+      expect(resized[0].grid!.h).toBe(bounds.maxH);
+    });
+
+    it('clamps xp widget to maxW: 6, maxH: 6', () => {
+      const xpWidget: WidgetConfig = {
+        id: 'xp1',
+        type: 'xp',
+        size: 'sm',
+        grid: { x: 0, y: 0, w: 4, h: 3 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([xpWidget], 'xp1', { w: 10, h: 10 });
+      expect(resized[0].grid!.w).toBe(WIDGET_META.xp.maxW);
+      expect(resized[0].grid!.h).toBe(WIDGET_META.xp.maxH);
+    });
+
+    it('derives discrete size enum fallback correctly (sm for <=4, md for 5-9, lg for >=10)', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const small = resizeWidgetGrid([widget], 'w1', { w: 4 });
+      expect(small[0].size).toBe('sm');
+
+      const medium = resizeWidgetGrid([widget], 'w1', { w: 7 });
+      expect(medium[0].size).toBe('md');
+
+      const large = resizeWidgetGrid([widget], 'w1', { w: 12 });
+      expect(large[0].size).toBe('lg');
+    });
+
+    it('sets options.customDimensions to true on resized widget', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: { existingOpt: 'foo' },
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 8 });
+      expect(resized[0].options.customDimensions).toBe(true);
+      expect(resized[0].options.existingOpt).toBe('foo');
+    });
+  });
+
+  describe('Grid Boundaries & Origin Invariance (x + w <= totalColumns)', () => {
+    it('anchors widget origin (x, y) and clamps width when resizing near right boundary', () => {
+      const nearRightWidget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 8, y: 0, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([nearRightWidget], 'w1', { w: 8 });
+      const w1 = resized[0];
+      expect(w1.grid!.x).toBe(8);
+      expect(w1.grid!.w).toBe(4);
+      expect(w1.grid!.x + w1.grid!.w).toBeLessThanOrEqual(12);
+    });
+
+    it('does NOT shift widget leftward into adjacent widgets when expanding width', () => {
+      const widgets: WidgetConfig[] = [
+        { id: 'left', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'right', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 4 }, options: {} },
+      ];
+      const resized = resizeWidgetGrid(widgets, 'right', { w: 10 });
+      const left = resized.find((w) => w.id === 'left')!;
+      const right = resized.find((w) => w.id === 'right')!;
+
+      expect(left.grid!.x).toBe(0);
+      expect(left.grid!.y).toBe(0);
+      expect(right.grid!.x).toBe(6);
+      expect(right.grid!.y).toBe(0);
+      expect(right.grid!.w).toBe(6);
+      expect(widgetsOverlap(left.grid!, right.grid!)).toBe(false);
+    });
+
+    it('respects column constraints on tablet grid (6 columns)', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 3, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 8 }, 6);
+      expect(resized[0].grid!.w).toBeLessThanOrEqual(6);
+      expect(resized[0].grid!.x + resized[0].grid!.w).toBeLessThanOrEqual(6);
+    });
+
+    it('restricts width strictly to 1 on mobile grid (1 column)', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 1, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 6 }, 1);
+      expect(resized[0].grid!.w).toBe(1);
+      expect(resized[0].grid!.x).toBe(0);
+    });
+  });
+
+  describe('Collision Handling & Cascading Compaction', () => {
+    it('pushes colliding horizontal neighbor downward when resized widget expands right', () => {
+      const widgets: WidgetConfig[] = [
+        { id: 'w1', type: 'weekly', size: 'sm', grid: { x: 0, y: 0, w: 4, h: 4 }, options: {} },
+        { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 4, y: 0, w: 6, h: 4 }, options: {} },
+      ];
+      const resized = resizeWidgetGrid(widgets, 'w1', { w: 8 });
+      const w1 = resized.find((w) => w.id === 'w1')!;
+      const w2 = resized.find((w) => w.id === 'w2')!;
+
+      expect(w1.grid!.x).toBe(0);
+      expect(w1.grid!.y).toBe(0);
+      expect(w1.grid!.w).toBe(8);
+
+      expect(w2.grid!.y).toBeGreaterThanOrEqual(w1.grid!.y + w1.grid!.h);
+      expect(widgetsOverlap(w1.grid!, w2.grid!)).toBe(false);
+    });
+
+    it('pushes vertically colliding widget downward when resized widget expands height', () => {
+      const widgets: WidgetConfig[] = [
+        { id: 'top', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'bottom', type: 'projectOverview', size: 'md', grid: { x: 0, y: 4, w: 6, h: 4 }, options: {} },
+      ];
+      const resized = resizeWidgetGrid(widgets, 'top', { h: 7 });
+      const top = resized.find((w) => w.id === 'top')!;
+      const bottom = resized.find((w) => w.id === 'bottom')!;
+
+      expect(top.grid!.h).toBe(7);
+      expect(bottom.grid!.y).toBeGreaterThanOrEqual(7);
+      expect(widgetsOverlap(top.grid!, bottom.grid!)).toBe(false);
+    });
+
+    it('cascades collisions across three widgets without overlapping', () => {
+      const widgets: WidgetConfig[] = [
+        { id: 'a', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'b', type: 'projectOverview', size: 'md', grid: { x: 0, y: 4, w: 6, h: 4 }, options: {} },
+        { id: 'c', type: 'habitConsistency', size: 'md', grid: { x: 0, y: 8, w: 6, h: 4 }, options: {} },
+      ];
+      const resized = resizeWidgetGrid(widgets, 'a', { h: 6 });
+      const a = resized.find((w) => w.id === 'a')!;
+      const b = resized.find((w) => w.id === 'b')!;
+      const c = resized.find((w) => w.id === 'c')!;
+
+      expect(a.grid!.y).toBe(0);
+      expect(a.grid!.h).toBe(6);
+      expect(b.grid!.y).toBeGreaterThanOrEqual(6);
+      expect(c.grid!.y).toBeGreaterThanOrEqual(b.grid!.y + b.grid!.h);
+
+      for (let i = 0; i < resized.length; i++) {
+        for (let j = i + 1; j < resized.length; j++) {
+          expect(widgetsOverlap(resized[i].grid!, resized[j].grid!)).toBe(false);
+        }
+      }
+    });
+
+    it('compacts other widgets upward while preserving pinned resized widget Y', () => {
+      const widgets: WidgetConfig[] = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 2, w: 6, h: 6 }, options: {} },
+        { id: 'w3', type: 'habitConsistency', size: 'md', grid: { x: 0, y: 10, w: 6, h: 4 }, options: {} },
+      ];
+      const resized = resizeWidgetGrid(widgets, 'w2', { w: 6, h: 5 });
+      const w1 = resized.find((w) => w.id === 'w1')!;
+      const w2 = resized.find((w) => w.id === 'w2')!;
+      const w3 = resized.find((w) => w.id === 'w3')!;
+
+      expect(w1.grid!.y).toBe(0);
+      expect(w2.grid!.y).toBe(2);
+      expect(w3.grid!.y).toBe(4);
+      expect(widgetsOverlap(w1.grid!, w3.grid!)).toBe(false);
+      expect(widgetsOverlap(w2.grid!, w3.grid!)).toBe(false);
+    });
+  });
+
+  describe('Input Sanitization & Extreme Values', () => {
+    it('handles NaN dimensions by preserving current dimensions', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: NaN, h: NaN });
+      expect(resized[0].grid!.w).toBe(6);
+      expect(resized[0].grid!.h).toBe(4);
+    });
+
+    it('handles Infinity and -Infinity safely', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: Infinity, h: -Infinity });
+      expect(resized[0].grid!.w).toBe(6);
+      expect(resized[0].grid!.h).toBe(4);
+    });
+
+    it('rounds floating point dimensions to integer grid units', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 7.8, h: 5.2 });
+      expect(resized[0].grid!.w).toBe(8);
+      expect(resized[0].grid!.h).toBe(5);
+    });
+
+    it('handles partial dimension updates (width only or height only)', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const widthOnly = resizeWidgetGrid([widget], 'w1', { w: 8 });
+      expect(widthOnly[0].grid!.w).toBe(8);
+      expect(widthOnly[0].grid!.h).toBe(4);
+
+      const heightOnly = resizeWidgetGrid([widget], 'w1', { h: 6 });
+      expect(heightOnly[0].grid!.w).toBe(6);
+      expect(heightOnly[0].grid!.h).toBe(6);
+    });
+
+    it('handles invalid existing X coordinate (NaN, negative, Infinity) by normalizing to safe boundary', () => {
+      const widgetNaN: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: NaN, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resizedNaN = resizeWidgetGrid([widgetNaN], 'w1', { w: 6 });
+      expect(resizedNaN[0].grid!.x).toBe(0);
+      expect(resizedNaN[0].grid!.w).toBe(6);
+      expect(resizedNaN[0].grid!.x + resizedNaN[0].grid!.w).toBeLessThanOrEqual(12);
+
+      const widgetNeg: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: -10, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resizedNeg = resizeWidgetGrid([widgetNeg], 'w1', { w: 6 });
+      expect(resizedNeg[0].grid!.x).toBe(0);
+      expect(resizedNeg[0].grid!.w).toBe(6);
+
+      const widgetInf: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: Infinity, y: 0, w: 6, h: 4 },
+        options: {},
+      };
+      const resizedInf = resizeWidgetGrid([widgetInf], 'w1', { w: 6 });
+      expect(Number.isFinite(resizedInf[0].grid!.x)).toBe(true);
+      expect(resizedInf[0].grid!.x + resizedInf[0].grid!.w).toBeLessThanOrEqual(12);
+    });
+
+    it('handles invalid existing Y coordinate (NaN, negative, Infinity) by normalizing to safe boundary', () => {
+      const widgetNaN: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: NaN, w: 6, h: 4 },
+        options: {},
+      };
+      const resizedNaN = resizeWidgetGrid([widgetNaN], 'w1', { w: 6 });
+      expect(resizedNaN[0].grid!.y).toBe(0);
+
+      const widgetNeg: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: -5, w: 6, h: 4 },
+        options: {},
+      };
+      const resizedNeg = resizeWidgetGrid([widgetNeg], 'w1', { w: 6 });
+      expect(resizedNeg[0].grid!.y).toBe(0);
+    });
+
+    it('handles fractional existing X and Y coordinates by rounding to valid integer units', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 2.4, y: 3.7, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 6, h: 5 });
+      expect(resized[0].grid!.x).toBe(2);
+      expect(resized[0].grid!.y).toBe(4);
+      expect(Number.isInteger(resized[0].grid!.x)).toBe(true);
+      expect(Number.isInteger(resized[0].grid!.y)).toBe(true);
+    });
+
+    it('handles invalid existing width and height when one dimension is omitted', () => {
+      // Height omitted, existing h is fractional 4.5
+      const widgetFractionalH: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: 6, h: 4.5 },
+        options: {},
+      };
+      const resizedW = resizeWidgetGrid([widgetFractionalH], 'w1', { w: 8 });
+      expect(resizedW[0].grid!.w).toBe(8);
+      expect(resizedW[0].grid!.h).toBe(5);
+      expect(Number.isInteger(resizedW[0].grid!.h)).toBe(true);
+
+      // Width omitted, existing w is Infinity
+      const widgetInfW: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 0, y: 0, w: Infinity, h: 4 },
+        options: {},
+      };
+      const resizedH = resizeWidgetGrid([widgetInfW], 'w1', { h: 6 });
+      expect(Number.isFinite(resizedH[0].grid!.w)).toBe(true);
+      expect(resizedH[0].grid!.w).toBeGreaterThanOrEqual(WIDGET_META.weekly.minW);
+      expect(resizedH[0].grid!.w).toBeLessThanOrEqual(WIDGET_META.weekly.maxW);
+      expect(resizedH[0].grid!.h).toBe(6);
+    });
+
+    it('handles initial X beyond the supplied column boundary in resizeWidgetGrid and calculateSnapDimensions', () => {
+      // In resizeWidgetGrid: widget has x: 20 on a 12-col grid
+      const widgetOutOfBounds: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 20, y: 0, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widgetOutOfBounds], 'w1', { w: 6 });
+      const w1 = resized[0];
+      expect(w1.grid!.x).toBeLessThanOrEqual(12 - w1.grid!.w);
+      expect(w1.grid!.x + w1.grid!.w).toBeLessThanOrEqual(12);
+      expect(w1.grid!.x).toBeGreaterThanOrEqual(0);
+
+      // In calculateSnapDimensions: initialGrid has x: 15 on totalColumns = 12
+      const snapped = calculateSnapDimensions({
+        pointerDeltaX: 100,
+        pointerDeltaY: 0,
+        initialGrid: { x: 15, y: 0, w: 4, h: 4 },
+        containerWidth: 1200,
+        bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+      });
+      expect(Number.isFinite(snapped.w)).toBe(true);
+      expect(Number.isFinite(snapped.h)).toBe(true);
+      expect(snapped.w).toBeGreaterThanOrEqual(2);
+      expect(snapped.w).toBeLessThanOrEqual(12);
+    });
+
+    it('strictly preserves valid coordinates during normal resizing without shifting origin', () => {
+      const widget: WidgetConfig = {
+        id: 'w1',
+        type: 'weekly',
+        size: 'md',
+        grid: { x: 3, y: 2, w: 4, h: 4 },
+        options: {},
+      };
+      const resized = resizeWidgetGrid([widget], 'w1', { w: 6, h: 5 });
+      expect(resized[0].grid!.x).toBe(3);
+      expect(resized[0].grid!.y).toBe(2);
+      expect(resized[0].grid!.w).toBe(6);
+      expect(resized[0].grid!.h).toBe(5);
+    });
+  });
+
+  describe('Determinism & Idempotency', () => {
+    it('produces identical output for identical resize inputs', () => {
+      const res1 = resizeWidgetGrid(defaultLayout, 'w1', { w: 8, h: 5 });
+      const res2 = resizeWidgetGrid(defaultLayout, 'w1', { w: 8, h: 5 });
+      expect(JSON.stringify(res1)).toBe(JSON.stringify(res2));
+    });
+
+    it('is idempotent when repeatedly resizing to the same dimensions', () => {
+      const first = resizeWidgetGrid(defaultLayout, 'w1', { w: 8, h: 5 });
+      const second = resizeWidgetGrid(first, 'w1', { w: 8, h: 5 });
+      expect(second).toEqual(first);
+    });
+
+    it('preserves array order for equal-position collision resolution via stable sorting', () => {
+      // Create two widgets sharing exact same coordinates where earlier widget has 'later' alphabetical ID
+      const widgetsA: WidgetConfig[] = [
+        { id: 'zebra', type: 'weekly', size: 'sm', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'apple', type: 'projectOverview', size: 'sm', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+      ];
+      // Stable sort must preserve 'zebra' first, pushing 'apple' down
+      const resolvedA = resolveCollisions(widgetsA);
+      expect(resolvedA[0].id).toBe('zebra');
+      expect(resolvedA[0].grid!.y).toBe(0);
+      expect(resolvedA[1].id).toBe('apple');
+      expect(resolvedA[1].grid!.y).toBe(4);
+
+      // Inverted array order: 'apple' first, pushing 'zebra' down
+      const widgetsB: WidgetConfig[] = [
+        { id: 'apple', type: 'projectOverview', size: 'sm', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'zebra', type: 'weekly', size: 'sm', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+      ];
+      const resolvedB = resolveCollisions(widgetsB);
+      expect(resolvedB[0].id).toBe('apple');
+      expect(resolvedB[0].grid!.y).toBe(0);
+      expect(resolvedB[1].id).toBe('zebra');
+      expect(resolvedB[1].grid!.y).toBe(4);
+    });
+  });
+
+  describe('calculateSnapDimensions & calculateResizePreview Helpers', () => {
+    const initialGrid: WidgetGrid = { x: 0, y: 0, w: 6, h: 4 };
+    const containerWidth = 1200;
+
+    it('returns initial dimensions when delta is zero', () => {
+      const dims = calculateSnapDimensions({
+        pointerDeltaX: 0,
+        pointerDeltaY: 0,
+        initialGrid,
+        containerWidth,
+      });
+      expect(dims).toEqual({ w: 6, h: 4 });
+    });
+
+    it('snaps width and height by discrete column/row pitches', () => {
+      const dims = calculateSnapDimensions({
+        pointerDeltaX: 101,
+        pointerDeltaY: 60,
+        initialGrid,
+        containerWidth,
+      });
+      expect(dims).toEqual({ w: 7, h: 5 });
+    });
+
+    it('clamps snap dimensions to bounds and grid width limit', () => {
+      const nearEdgeGrid: WidgetGrid = { x: 8, y: 0, w: 4, h: 4 };
+      const dims = calculateSnapDimensions({
+        pointerDeltaX: 1000,
+        pointerDeltaY: 1000,
+        initialGrid: nearEdgeGrid,
+        containerWidth,
+        bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+      });
+      expect(dims.w).toBe(4);
+      expect(dims.h).toBe(8);
+    });
+
+    it('handles NaN and infinite pointer deltas gracefully without returning NaN or Infinity', () => {
+      const nanDims = calculateSnapDimensions({
+        pointerDeltaX: NaN,
+        pointerDeltaY: NaN,
+        initialGrid,
+        containerWidth,
+        bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+      });
+      expect(nanDims.w).toBe(6);
+      expect(nanDims.h).toBe(4);
+      expect(Number.isFinite(nanDims.w)).toBe(true);
+      expect(Number.isFinite(nanDims.h)).toBe(true);
+
+      const infDims = calculateSnapDimensions({
+        pointerDeltaX: Infinity,
+        pointerDeltaY: -Infinity,
+        initialGrid,
+        containerWidth,
+        bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+      });
+      expect(infDims.w).toBe(6);
+      expect(infDims.h).toBe(4);
+      expect(Number.isFinite(infDims.w)).toBe(true);
+      expect(Number.isFinite(infDims.h)).toBe(true);
+    });
+
+    it('handles non-positive, NaN, or infinite containerWidth safely', () => {
+      for (const invalidWidth of [0, -500, NaN, Infinity, -Infinity]) {
+        const dims = calculateSnapDimensions({
+          pointerDeltaX: 200,
+          pointerDeltaY: 120,
+          initialGrid,
+          containerWidth: invalidWidth,
+          bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+        });
+        expect(Number.isFinite(dims.w)).toBe(true);
+        expect(Number.isFinite(dims.h)).toBe(true);
+        expect(dims.w).toBe(6); // deltaCols falls back to 0
+        expect(dims.h).toBe(6); // rowPitch is valid, so rows snap normally
+      }
+    });
+
+    it('handles non-positive, NaN, or infinite rowPitch safely', () => {
+      for (const invalidPitch of [0, -50, NaN, Infinity, -Infinity]) {
+        const dims = calculateSnapDimensions({
+          pointerDeltaX: 101,
+          pointerDeltaY: 120,
+          initialGrid,
+          containerWidth: 1200,
+          rowPitch: invalidPitch,
+          bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+        });
+        expect(Number.isFinite(dims.w)).toBe(true);
+        expect(Number.isFinite(dims.h)).toBe(true);
+        expect(dims.w).toBe(7); // col pitch is valid
+        // safeRowPitch falls back to default 60px: 120 / 60 = 2 rows
+        expect(dims.h).toBe(6);
+      }
+    });
+
+    it('handles negative, NaN, or infinite gap safely', () => {
+      for (const invalidGap of [-20, NaN, Infinity, -Infinity]) {
+        const dims = calculateSnapDimensions({
+          pointerDeltaX: 100,
+          pointerDeltaY: 60,
+          initialGrid,
+          containerWidth: 1200,
+          gap: invalidGap,
+          bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+        });
+        expect(Number.isFinite(dims.w)).toBe(true);
+        expect(Number.isFinite(dims.h)).toBe(true);
+        expect(dims.w).toBeGreaterThanOrEqual(2);
+        expect(dims.h).toBeGreaterThanOrEqual(2);
+      }
+    });
+
+    it('handles non-positive, NaN, or infinite totalColumns safely', () => {
+      for (const invalidCols of [0, -10, NaN, Infinity, -Infinity]) {
+        const dims = calculateSnapDimensions({
+          pointerDeltaX: 101,
+          pointerDeltaY: 60,
+          initialGrid,
+          containerWidth: 1200,
+          totalColumns: invalidCols,
+          bounds: { minW: 2, maxW: 12, minH: 2, maxH: 8 },
+        });
+        expect(Number.isFinite(dims.w)).toBe(true);
+        expect(Number.isFinite(dims.h)).toBe(true);
+        // Falls back to GRID_COLUMNS (12)
+        expect(dims.w).toBe(7);
+        expect(dims.h).toBe(5);
+      }
+    });
+
+    it('computes live resize preview matching resizeWidgetGrid output', () => {
+      const preview = calculateResizePreview(defaultLayout, 'w1', { w: 8, h: 5 });
+      const direct = resizeWidgetGrid(defaultLayout, 'w1', { w: 8, h: 5 });
+      expect(preview).toEqual(direct);
     });
   });
 });

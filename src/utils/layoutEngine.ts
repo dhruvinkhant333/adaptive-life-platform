@@ -371,7 +371,17 @@ export function normalizeLayoutWidgets(
 
 /**
  * Resizes a widget's grid dimensions while respecting widget-specific constraints,
- * updating the size enum accordingly, and resolving collisions.
+ * grid boundaries, updating the discrete size enum fallback, and resolving collisions.
+ *
+ * Guarantees:
+ * 1. Safely normalizes invalid, non-finite, or fractional existing coordinates and dimensions.
+ * 2. Preserves valid widget origins (x, y) exactly during ordinary resizing.
+ * 3. Clamps out-of-boundary coordinates so x >= 0, y >= 0, and x + w <= totalColumns.
+ * 4. Ensures dimensions w and h are finite integers respecting widget bounds (minW..maxW, minH..maxH).
+ * 5. Safely normalizes totalColumns inputs (handles <= 0, NaN, Infinity, floats).
+ * 6. Collisions cascade downward, keeping the resized widget pinned at its Y position.
+ * 7. Preserves array order, widget IDs, types, and existing options.
+ * 8. Returns an unchanged shallow clone if id is not found.
  */
 export function resizeWidgetGrid(
   widgets: WidgetConfig[],
@@ -384,28 +394,95 @@ export function resizeWidgetGrid(
 
   const target = widgets[index];
   const bounds = getWidgetBounds(target);
-  const currentGrid = target.grid ?? sizeToDefaultGrid(target, totalColumns);
 
-  const rawW = newDimensions.w ?? currentGrid.w;
-  const rawH = newDimensions.h ?? currentGrid.h;
+  // 1. Sanitize totalColumns (must be a finite positive integer)
+  const safeTotalCols =
+    typeof totalColumns === 'number' && Number.isFinite(totalColumns) && totalColumns > 0
+      ? Math.max(1, Math.round(totalColumns))
+      : GRID_COLUMNS;
 
-  const clamped = clampPosition(
-    {
-      ...currentGrid,
-      w: rawW,
-      h: rawH,
-    },
-    bounds,
-    totalColumns,
-  );
+  // 2. Proportional scale factor for responsive grids narrower than canonical desktop 12-col
+  const scaleRatio = safeTotalCols < GRID_COLUMNS ? safeTotalCols / GRID_COLUMNS : 1;
+
+  // 3. Effective widget dimension bounds scaled for target column count
+  const rawMinW = bounds.minW;
+  const scaledMinW = Math.round(rawMinW * scaleRatio);
+  const minW = Math.max(1, Math.min(safeTotalCols, scaledMinW));
+
+  const rawMaxW = bounds.maxW;
+  const scaledMaxW = Math.round(rawMaxW * scaleRatio);
+  const maxW = Math.max(minW, Math.min(safeTotalCols, scaledMaxW));
+
+  const minH = Math.max(1, bounds.minH);
+  const maxH = Math.max(minH, bounds.maxH);
+
+  const defaultW = Math.max(minW, Math.min(maxW, Math.round(bounds.defaultW * scaleRatio)));
+  const defaultH = Math.max(minH, Math.min(maxH, Math.round(bounds.defaultH)));
+
+  // 4. Normalize and sanitize existing widget grid coordinates and dimensions
+  const existingGrid = target.grid;
+
+  // Existing X: must be finite integer in [0, safeTotalCols - minW]
+  const safeExistingX =
+    existingGrid && typeof existingGrid.x === 'number' && Number.isFinite(existingGrid.x)
+      ? Math.max(0, Math.min(Math.max(0, safeTotalCols - minW), Math.round(existingGrid.x)))
+      : 0;
+
+  // Existing Y: must be finite integer >= 0
+  const safeExistingY =
+    existingGrid && typeof existingGrid.y === 'number' && Number.isFinite(existingGrid.y)
+      ? Math.max(0, Math.round(existingGrid.y))
+      : 0;
+
+  // Existing W: must be finite integer in [minW, maxW]
+  const safeExistingW =
+    existingGrid && typeof existingGrid.w === 'number' && Number.isFinite(existingGrid.w)
+      ? Math.max(minW, Math.min(maxW, Math.round(existingGrid.w)))
+      : defaultW;
+
+  // Existing H: must be finite integer in [minH, maxH]
+  const safeExistingH =
+    existingGrid && typeof existingGrid.h === 'number' && Number.isFinite(existingGrid.h)
+      ? Math.max(minH, Math.min(maxH, Math.round(existingGrid.h)))
+      : defaultH;
+
+  // 5. Calculate available width from anchor position (ensuring x + w <= safeTotalCols)
+  const maxAvailableCols = Math.max(minW, safeTotalCols - safeExistingX);
+  const effectiveMaxW = Math.max(minW, Math.min(maxAvailableCols, maxW));
+
+  // 6. Sanitize and clamp width (falling back to sanitized safeExistingW if omitted or invalid)
+  const rawW =
+    typeof newDimensions?.w === 'number' && Number.isFinite(newDimensions.w)
+      ? Math.round(newDimensions.w)
+      : safeExistingW;
+  const clampedW = Math.max(minW, Math.min(effectiveMaxW, rawW));
+
+  // 7. Sanitize and clamp height (falling back to sanitized safeExistingH if omitted or invalid)
+  const rawH =
+    typeof newDimensions?.h === 'number' && Number.isFinite(newDimensions.h)
+      ? Math.round(newDimensions.h)
+      : safeExistingH;
+  const clampedH = Math.max(minH, Math.min(maxH, rawH));
+
+  // 8. Anchor X and Y, preserving valid origin while strictly guaranteeing x + clampedW <= safeTotalCols
+  const maxX = Math.max(0, safeTotalCols - clampedW);
+  const clampedX = Math.max(0, Math.min(maxX, safeExistingX));
+  const clampedY = safeExistingY;
+
+  const clampedGrid: WidgetGrid = {
+    x: clampedX,
+    y: clampedY,
+    w: clampedW,
+    h: clampedH,
+  };
 
   // Derive discrete size enum fallback from the resized width
-  const nextSize: WidgetConfig['size'] = clamped.w >= 10 ? 'lg' : clamped.w <= 4 ? 'sm' : 'md';
+  const nextSize: WidgetConfig['size'] = clampedW >= 10 ? 'lg' : clampedW <= 4 ? 'sm' : 'md';
 
   const updated: WidgetConfig = {
     ...target,
     size: nextSize,
-    grid: clamped,
+    grid: clampedGrid,
     options: {
       ...target.options,
       customDimensions: true,
@@ -415,8 +492,8 @@ export function resizeWidgetGrid(
   const nextWidgets = [...widgets];
   nextWidgets[index] = updated;
 
-  const resolved = resolveCollisions(nextWidgets, id, totalColumns);
-  return compactLayout(resolved, { pinnedId: id, totalColumns });
+  const resolved = resolveCollisions(nextWidgets, id, safeTotalCols);
+  return compactLayout(resolved, { pinnedId: id, totalColumns: safeTotalCols });
 }
 
 /**
@@ -550,4 +627,128 @@ export function calculateDragPreview(
 
   const resolved = resolveCollisions(candidateWidgets, draggedId, totalColumns);
   return compactLayout(resolved, { pinnedId: draggedId, totalColumns });
+}
+
+export interface SnapDimensionsInput {
+  pointerDeltaX: number;
+  pointerDeltaY: number;
+  initialGrid: WidgetGrid;
+  containerWidth: number;
+  rowPitch?: number;
+  totalColumns?: number;
+  gap?: number;
+  bounds?: Partial<WidgetGridBounds>;
+}
+
+/**
+ * Calculates snapped target grid dimensions (w, h) based on pointer delta and container geometry.
+ * Clamps dimensions to widget bounds and grid boundaries (ensuring initialGrid.x + w <= totalColumns).
+ *
+ * Robustness guarantees:
+ * - NaN, non-finite (Infinity, -Infinity), or invalid pointer deltas safely fallback to delta = 0.
+ * - Non-positive, non-finite, or missing containerWidth falls back to deltaCols = 0.
+ * - Non-positive, non-finite, or missing rowPitch falls back to rowPitch = 60.
+ * - Negative, non-finite, or missing gap falls back to gap = 0.
+ * - Non-positive, non-finite, or missing totalColumns falls back to GRID_COLUMNS (12).
+ * - Returned dimensions are strictly finite integer values satisfying minW <= w <= maxW and minH <= h <= maxH.
+ */
+export function calculateSnapDimensions({
+  pointerDeltaX,
+  pointerDeltaY,
+  initialGrid,
+  containerWidth,
+  rowPitch = 60,
+  totalColumns = GRID_COLUMNS,
+  gap = 12,
+  bounds,
+}: SnapDimensionsInput): { w: number; h: number } {
+  // Sanitize container geometry and column inputs
+  const safeTotalCols =
+    typeof totalColumns === 'number' && Number.isFinite(totalColumns) && totalColumns > 0
+      ? Math.max(1, Math.round(totalColumns))
+      : GRID_COLUMNS;
+
+  const safeContainerWidth =
+    typeof containerWidth === 'number' && Number.isFinite(containerWidth) && containerWidth > 0
+      ? containerWidth
+      : 0;
+
+  const safeRowPitch =
+    typeof rowPitch === 'number' && Number.isFinite(rowPitch) && rowPitch > 0
+      ? rowPitch
+      : 60;
+
+  const safeGap =
+    typeof gap === 'number' && Number.isFinite(gap) && gap >= 0
+      ? gap
+      : 0;
+
+  // Scale bounds if totalColumns is narrower than 12-column desktop
+  const scaleRatio = safeTotalCols < GRID_COLUMNS ? safeTotalCols / GRID_COLUMNS : 1;
+
+  const rawMinW = typeof bounds?.minW === 'number' && Number.isFinite(bounds.minW) ? bounds.minW : 1;
+  const scaledMinW = Math.round(rawMinW * scaleRatio);
+  const minW = Math.max(1, Math.min(safeTotalCols, scaledMinW));
+
+  const rawMaxW = typeof bounds?.maxW === 'number' && Number.isFinite(bounds.maxW) ? bounds.maxW : safeTotalCols;
+  const scaledMaxW = Math.round(rawMaxW * scaleRatio);
+  const maxW = Math.max(minW, Math.min(safeTotalCols, scaledMaxW));
+
+  const rawMinH = typeof bounds?.minH === 'number' && Number.isFinite(bounds.minH) ? bounds.minH : 1;
+  const minH = Math.max(1, Math.round(rawMinH));
+
+  const rawMaxH = typeof bounds?.maxH === 'number' && Number.isFinite(bounds.maxH) ? bounds.maxH : 24;
+  const maxH = Math.max(minH, Math.round(rawMaxH));
+
+  // Sanitize initial grid dimensions and anchor coordinates: clamp X to valid boundary [0, safeTotalCols - minW]
+  const safeInitialX =
+    typeof initialGrid?.x === 'number' && Number.isFinite(initialGrid.x)
+      ? Math.max(0, Math.min(Math.max(0, safeTotalCols - minW), Math.round(initialGrid.x)))
+      : 0;
+
+  const safeInitialW =
+    typeof initialGrid?.w === 'number' && Number.isFinite(initialGrid.w)
+      ? Math.max(minW, Math.min(maxW, Math.round(initialGrid.w)))
+      : minW;
+
+  const safeInitialH =
+    typeof initialGrid?.h === 'number' && Number.isFinite(initialGrid.h)
+      ? Math.max(minH, Math.min(maxH, Math.round(initialGrid.h)))
+      : minH;
+
+  // Calculate discrete column and row step deltas
+  const colPitch = safeContainerWidth > 0 ? (safeContainerWidth + safeGap) / safeTotalCols : 0;
+  const deltaCols =
+    colPitch > 0 && typeof pointerDeltaX === 'number' && Number.isFinite(pointerDeltaX)
+      ? Math.round(pointerDeltaX / colPitch)
+      : 0;
+  const deltaRows =
+    safeRowPitch > 0 && typeof pointerDeltaY === 'number' && Number.isFinite(pointerDeltaY)
+      ? Math.round(pointerDeltaY / safeRowPitch)
+      : 0;
+
+  const maxAvailableCols = Math.max(minW, safeTotalCols - safeInitialX);
+  const effectiveMaxW = Math.max(minW, Math.min(maxAvailableCols, scaledMaxW));
+
+  const targetW = safeInitialW + deltaCols;
+  const w = Math.max(minW, Math.min(effectiveMaxW, targetW));
+
+  const targetH = safeInitialH + deltaRows;
+  const h = Math.max(minH, Math.min(maxH, targetH));
+
+  return { w, h };
+}
+
+/**
+ * Computes a non-overlapping live preview layout during widget resizing.
+ * Positions the resized widget at its new dimensions, cascades colliding widgets
+ * downward, and compacts remaining widgets upward while keeping the resized widget pinned.
+ */
+export function calculateResizePreview(
+  widgets: WidgetConfig[],
+  resizedId: string,
+  targetDimensions: { w?: number; h?: number },
+  totalColumns: number = GRID_COLUMNS,
+): WidgetConfig[] {
+  return resizeWidgetGrid(widgets, resizedId, targetDimensions, totalColumns);
 }
