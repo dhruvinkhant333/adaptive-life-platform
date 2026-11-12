@@ -144,3 +144,19 @@ A change is not complete merely because it renders or the production build succe
 5. Relevant browser interactions and responsive states have been checked.
 6. The diff is focused and reviewed; no unrelated user changes are included.
 7. The agent provides an honest verification report and waits for approval before committing, merging or releasing.
+
+## 10. Engineering and design standards
+
+- Follow [Engineering Standards](docs/ENGINEERING_STANDARDS.md) for
+  implementation quality, performance, testing and review decisions.
+- Follow [Design System](docs/DESIGN_SYSTEM.md) for ALP's refined visual
+  identity, themes, components, responsive behavior and accessibility.
+- The guiding engineering priority is **balanced**: deliver useful
+  improvements without compromising reliability or adding unjustified
+  complexity.
+- The guiding visual identity is **refined minimalism**: purposeful
+  hierarchy, restrained styling and clear interaction.
+- These documents extend this file; they do not override its product,
+  architecture, data-integrity or Git-safety requirements.
+- When documentation and implementation differ, inspect the current code
+  and report the discrepancy instead of assuming either is correct.
