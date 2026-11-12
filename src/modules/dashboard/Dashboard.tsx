@@ -184,9 +184,10 @@ function TodayPlanCard({ tasks, total, completed, overdue, focusedIds, showCompl
   </section>;
 }
 
-export function WidgetContent({ widget, data, tasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd }: {
+export function WidgetContent({ widget, data, tasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd, dragHandle }: {
   widget: WidgetConfig; data: AppData; tasks?: Task[];
   completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; noDatesCount: number; doneHabits: number; flexibleHabits: AppData['habits']; scheduledHabits: AppData['habits']; weeklyTasks: { date: string; count: number }[]; todayKey: string; onQuickAdd(): void;
+  dragHandle?: ReactNode;
 }) {
   const title = WIDGET_META[widget.type].title;
   const active = data.activeFocus;
@@ -219,9 +220,9 @@ export function WidgetContent({ widget, data, tasks, completedToday, scheduledTo
       </div></div>
       <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
     </div>;
-    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail="Optional task marker"><p className="widget-empty">Mark a task as Focus within today’s task list. Focus never removes it from your plan.</p></WidgetHeader>;
-    case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Unavailable"><p className="widget-empty">Schedule preview is unavailable until Life Calendar is connected.</p></WidgetHeader>;
-    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${todayHabits.length} scheduled`}>
+    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail="Optional task marker" dragHandle={dragHandle}><p className="widget-empty">Mark a task as Focus within today’s task list. Focus never removes it from your plan.</p></WidgetHeader>;
+    case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Schedule preview is unavailable until Life Calendar is connected.</p></WidgetHeader>;
+    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${todayHabits.length} scheduled`} dragHandle={dragHandle}>
       <h3>Scheduled habits today</h3>
       {scheduledHabits.length ? <ul className="habit-preview-list">{scheduledHabits.slice(0, 4).map((habit) => {
         const done = habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey);
@@ -231,22 +232,22 @@ export function WidgetContent({ widget, data, tasks, completedToday, scheduledTo
       <h3>Flexible weekly goals</h3>
       {flexibleHabits.length ? <ul className="habit-preview-list">{flexibleHabits.map((habit) => { const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey); const progress = weeklyProgress(habit, habitLogs, weekStartDateKey(todayKey), data.habitSchedules, todayKey); return <li key={habit.id}><span>{habit.name}</span><small>{progress.done}/{schedule?.type === 'weeklyTarget' ? schedule.weeklyTarget : 0} check-ins this week · any days</small></li>; })}</ul> : <p className="muted-copy">No flexible weekly goals set.</p>}
     </WidgetHeader>;
-    case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'}>
+    case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'} dragHandle={dragHandle}>
       <div className="focus-widget-time">{active ? `${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}` : '25:00'}</div>
       <div className="focus-widget-actions">{active ? <><button className="button primary" onClick={() => void (active.status === 'paused' ? data.resumeFocus() : data.pauseFocus()).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer update failed.'))}>{active.status === 'paused' ? <ChevronDown size={15} /> : <Minus size={15} />}{active.status === 'paused' ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => void data.resetFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer reset failed.'))}>Reset</button></> :
         <button className="button primary" onClick={() => void data.startFocus(25).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer could not start.'))}><Target size={15} /> Start focus</button>}</div>
       <span className="disclaimer">Elapsed time is not a measure of concentration.</span>
     </WidgetHeader>;
-    case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Unavailable"><p className="widget-empty">Academic overview is unavailable until real academic records exist.</p></WidgetHeader>;
-    case 'weekly': return <WeeklyProgressWidget weeklyTasks={weeklyTasks} todayKey={todayKey} />;
-    case 'projectOverview': return <ProjectOverviewWidget projects={data.projects} tasks={tasks ?? data.tasks} />;
-    case 'habitConsistency': return <HabitConsistencyWidget habits={data.habits} schedules={data.habitSchedules} logs={data.habitLogs} todayKey={todayKey} />;
-    case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="Unavailable"><p className="widget-empty">Key statistics are no longer shown because their counts duplicate your daily overview.</p></WidgetHeader>;
-    case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Unavailable"><p className="widget-empty">Progression is optional and unavailable until connected to real records.</p></WidgetHeader>;
-    case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Unavailable"><p className="widget-empty">Quests are unavailable until connected to real records.</p></WidgetHeader>;
+    case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Academic overview is unavailable until real academic records exist.</p></WidgetHeader>;
+    case 'weekly': return <WeeklyProgressWidget weeklyTasks={weeklyTasks} todayKey={todayKey} dragHandle={dragHandle} />;
+    case 'projectOverview': return <ProjectOverviewWidget projects={data.projects} tasks={tasks ?? data.tasks} dragHandle={dragHandle} />;
+    case 'habitConsistency': return <HabitConsistencyWidget habits={data.habits} schedules={data.habitSchedules} logs={data.habitLogs} todayKey={todayKey} dragHandle={dragHandle} />;
+    case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Key statistics are no longer shown because their counts duplicate your daily overview.</p></WidgetHeader>;
+    case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Progression is optional and unavailable until connected to real records.</p></WidgetHeader>;
+    case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Quests are unavailable until connected to real records.</p></WidgetHeader>;
   }
 }
 
-function WidgetHeader({ icon, title, detail, children }: { icon: ReactNode; title: string; detail: string; children: ReactNode }) {
-  return <><header className="widget-header"><div className="widget-title-icon">{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
+function WidgetHeader({ icon, title, detail, dragHandle, children }: { icon: ReactNode; title: string; detail: string; dragHandle?: ReactNode; children: ReactNode }) {
+  return <><header className="widget-header"><div className="widget-title-icon">{dragHandle}{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
 }

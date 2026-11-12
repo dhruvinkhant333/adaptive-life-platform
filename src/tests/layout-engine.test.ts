@@ -8,6 +8,8 @@ import { defaultWidgets } from '../data/presets';
 import { WIDGET_META } from '../data/widgets';
 import { loadPresetLayout, savePresetLayout } from '../features/customization/layoutService';
 import {
+  calculateDragPreview,
+  calculateSnapCoordinates,
   clampPosition,
   compactLayout,
   deriveCanonicalLayout,
@@ -664,5 +666,119 @@ describe('Automatic Expansion and Persistence Lifecycle Verification', () => {
     const withoutSecond = normalizedCustom.filter((w) => w.id !== 'w2');
     const displayAfterRemoval = deriveDisplayLayout(withoutSecond, 12);
     expect(displayAfterRemoval[0].grid!.w).toBe(8); // w1 still retains 8!
+  });
+});
+
+describe('Phase 2A — Snapping Grid and Drag Preview Engine', () => {
+  const containerWidth = 1200; // colPitch = (1200 + 12) / 12 = 101px; rowPitch = 60px
+
+  describe('calculateSnapCoordinates', () => {
+    const initialGrid: WidgetGrid = { x: 0, y: 0, w: 6, h: 4 };
+
+    it('returns exact initial coordinates when pointer delta is zero', () => {
+      const snapped = calculateSnapCoordinates({
+        pointerDeltaX: 0,
+        pointerDeltaY: 0,
+        initialGrid,
+        containerWidth,
+      });
+      expect(snapped).toEqual({ x: 0, y: 0 });
+    });
+
+    it('snaps right by one column when pointer delta reaches one column pitch', () => {
+      const snapped = calculateSnapCoordinates({
+        pointerDeltaX: 101,
+        pointerDeltaY: 0,
+        initialGrid,
+        containerWidth,
+      });
+      expect(snapped).toEqual({ x: 1, y: 0 });
+    });
+
+    it('snaps down by one row when pointer delta reaches one row pitch', () => {
+      const snapped = calculateSnapCoordinates({
+        pointerDeltaX: 0,
+        pointerDeltaY: 60,
+        initialGrid,
+        containerWidth,
+      });
+      expect(snapped).toEqual({ x: 0, y: 1 });
+    });
+
+    it('clamps horizontal position so x + w does not exceed totalColumns', () => {
+      // initialGrid.w = 6, max allowed x is 12 - 6 = 6
+      const snapped = calculateSnapCoordinates({
+        pointerDeltaX: 2000,
+        pointerDeltaY: 0,
+        initialGrid,
+        containerWidth,
+      });
+      expect(snapped.x).toBe(6);
+      expect(snapped.x + initialGrid.w).toBe(12);
+    });
+
+    it('clamps negative deltas to 0 for both x and y', () => {
+      const middleGrid: WidgetGrid = { x: 2, y: 3, w: 4, h: 4 };
+      const snapped = calculateSnapCoordinates({
+        pointerDeltaX: -500,
+        pointerDeltaY: -500,
+        initialGrid: middleGrid,
+        containerWidth,
+      });
+      expect(snapped).toEqual({ x: 0, y: 0 });
+    });
+  });
+
+  describe('calculateDragPreview', () => {
+    const initialWidgets: WidgetConfig[] = [
+      { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+      { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 5 }, options: {} },
+    ];
+
+    it('places dragged widget at target coordinates and does not overlap second widget', () => {
+      // Drag w1 to (6, 0) where w2 currently sits
+      const preview = calculateDragPreview(initialWidgets, 'w1', { x: 6, y: 0 });
+      const w1 = preview.find((w) => w.id === 'w1')!;
+      const w2 = preview.find((w) => w.id === 'w2')!;
+
+      // w1 is pinned at the target
+      expect(w1.grid).toMatchObject({ x: 6, y: 0, w: 6 });
+      // w2 is pushed down below w1
+      expect(w2.grid!.y).toBeGreaterThanOrEqual(w1.grid!.y + w1.grid!.h);
+      expect(widgetsOverlap(w1.grid!, w2.grid!)).toBe(false);
+    });
+
+    it('preserves array order, widget IDs, types, and options', () => {
+      const preview = calculateDragPreview(initialWidgets, 'w1', { x: 2, y: 1 });
+      expect(preview.map((w) => w.id)).toEqual(['w1', 'w2']);
+      expect(preview.map((w) => w.type)).toEqual(['weekly', 'projectOverview']);
+      expect(preview.find((w) => w.id === 'w1')?.options.customPosition).toBe(true);
+    });
+
+    it('guarantees no overlaps across three widgets during complex drag', () => {
+      const threeWidgets: WidgetConfig[] = [
+        { id: 'a', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'b', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 4 }, options: {} },
+        { id: 'c', type: 'habitConsistency', size: 'md', grid: { x: 0, y: 4, w: 6, h: 4 }, options: {} },
+      ];
+
+      // Drag 'c' up to (0, 0)
+      const preview = calculateDragPreview(threeWidgets, 'c', { x: 0, y: 0 });
+      const c = preview.find((w) => w.id === 'c')!;
+      expect(c.grid!.x).toBe(0);
+      expect(c.grid!.y).toBe(0);
+
+      // Verify no overlaps in preview
+      for (let i = 0; i < preview.length; i++) {
+        for (let j = i + 1; j < preview.length; j++) {
+          expect(widgetsOverlap(preview[i].grid!, preview[j].grid!)).toBe(false);
+        }
+      }
+    });
+
+    it('returns original list if draggedId does not exist', () => {
+      const preview = calculateDragPreview(initialWidgets, 'unknown-id', { x: 3, y: 3 });
+      expect(preview).toEqual(initialWidgets);
+    });
   });
 });

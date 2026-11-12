@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Flame, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Habit, HabitLog, HabitSchedule } from '../../../data/schemas';
@@ -9,6 +10,7 @@ interface HabitConsistencyWidgetProps {
   schedules: readonly HabitSchedule[];
   logs: readonly HabitLog[];
   todayKey: string;
+  dragHandle?: ReactNode;
 }
 
 export function HabitConsistencyWidget({
@@ -16,6 +18,7 @@ export function HabitConsistencyWidget({
   schedules,
   logs,
   todayKey,
+  dragHandle,
 }: HabitConsistencyWidgetProps) {
   const activeHabits = habits.filter((habit) => !habit.archived);
   const weekStart = weekStartDateKey(todayKey);
@@ -24,6 +27,7 @@ export function HabitConsistencyWidget({
     <>
       <header className="widget-header">
         <div className="widget-title-icon">
+          {dragHandle}
           <Flame size={16} aria-hidden="true" />
           <h2>Habit consistency</h2>
         </div>

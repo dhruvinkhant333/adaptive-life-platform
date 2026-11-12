@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { FolderKanban, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Project, Task } from '../../../data/schemas';
@@ -6,15 +7,17 @@ import { projectProgress } from '../../../utils/projectProgress';
 interface ProjectOverviewWidgetProps {
   projects: readonly Project[];
   tasks: readonly Task[];
+  dragHandle?: ReactNode;
 }
 
-export function ProjectOverviewWidget({ projects, tasks }: ProjectOverviewWidgetProps) {
+export function ProjectOverviewWidget({ projects, tasks, dragHandle }: ProjectOverviewWidgetProps) {
   const activeProjects = projects.filter((project) => project.status === 'active');
 
   return (
     <>
       <header className="widget-header">
         <div className="widget-title-icon">
+          {dragHandle}
           <FolderKanban size={16} aria-hidden="true" />
           <h2>Project overview</h2>
         </div>

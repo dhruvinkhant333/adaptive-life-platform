@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Clock3, Flame, Grip, Inbox, Minus, Plus, RotateCcw, Sparkles, Target, X,
+  ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Plus, RotateCcw, Sparkles, Target, X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTaskStore } from '../../app/providers/services';
@@ -10,12 +10,14 @@ import { TaskInputSchema, type Task, type WidgetConfig } from '../../data/schema
 import { PRESET_LABELS } from '../../data/presets';
 import { WIDGET_META } from '../../data/widgets';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
+import { useWidgetDrag } from '../../features/customization/useWidgetDrag';
 import type { CalendarEntry, CalendarRangeResult } from '../../features/calendar';
 import { addDays, monthGridStartKey, toDateKey, weekStartDateKey } from '../../utils/dates';
 import { setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
 import { remainingMs } from '../../utils/timer';
 import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
 import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
+import { deriveCanonicalLayout, deriveDisplayLayout } from '../../utils/layoutEngine';
 import { WidgetContent } from './Dashboard';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
@@ -81,17 +83,38 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const savedFocus = focusForDate(data.preferences.todayFocus, todayKey);
   const focusedTasks = resolveFocusTasks(savedFocus, tasks);
   const focusedIds = new Set(focusedTasks.map((task) => task.id));
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const activeWidgetConfigs = data.widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type));
+  const normalizedWidgets = useMemo(() => {
+    return editing
+      ? deriveCanonicalLayout(activeWidgetConfigs)
+      : deriveDisplayLayout(activeWidgetConfigs, 12);
+  }, [activeWidgetConfigs, editing]);
   const { taskProgress, scheduledHabits, doneHabits: scheduledHabitsDone, flexibleHabits, weeklyTasks } = useMemo(
     () => deriveDashboardMetrics(tasks, data.habits, data.habitSchedules, data.habitLogs, todayKey),
     [data.habitLogs, data.habitSchedules, data.habits, tasks, todayKey],
   );
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
-    try { await data.setWidgets(widgets); }
+    try { await data.setWidgets(deriveCanonicalLayout(widgets)); }
     catch (error) { data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.'); }
   };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
+
+  const {
+    isDragging,
+    targetGrid,
+    previewWidgets,
+    dragHandleProps,
+    cardProps,
+  } = useWidgetDrag({
+    widgets: normalizedWidgets,
+    onCommit: (next) => void changeWidgets(next),
+    enabled: editing,
+    containerRef,
+  });
+
+  const displayedWidgets = editing ? previewWidgets : normalizedWidgets;
   const saveCustom = async () => {
     if (!layoutName.trim()) return;
     try {
@@ -253,66 +276,99 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
 
     {activeWidgetConfigs.length > 0 && (
       <section className="alp-extra-widgets" aria-label="Additional dashboard widgets">
-        <div className="alp-extra-widget-grid">
-          {activeWidgetConfigs.map((widget, index) => (
-            <article key={widget.id} id={`widget-${widget.type}`} className={`widget-card span-${widget.size}`}>
-              <WidgetContent
-                widget={widget}
-                data={data}
-                tasks={tasks}
-                completedToday={taskProgress.completedScheduledToday.length}
-                scheduledToday={taskProgress.scheduledToday.length}
-                completedAnyToday={taskProgress.completedToday.length}
-                overdueCount={taskProgress.overdue.length}
-                undatedCount={taskProgress.withoutDueDate.length}
-                noDatesCount={taskProgress.withoutAnyDates.length}
-                doneHabits={scheduledHabitsDone}
-                flexibleHabits={flexibleHabits}
-                scheduledHabits={scheduledHabits}
-                weeklyTasks={weeklyTasks}
-                todayKey={todayKey}
-                onQuickAdd={onQuickAdd}
-              />
-              {editing && (
-                <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
-                  <button
-                    className="icon-button"
-                    aria-label={`Move ${WIDGET_META[widget.type].title} up`}
-                    disabled={index === 0}
-                    onClick={() => change((current) => moveAdditionalWidget(current, widget.id, -1))}
-                  >
-                    <ArrowUp size={15} />
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label={`Move ${WIDGET_META[widget.type].title} down`}
-                    disabled={index === activeWidgetConfigs.length - 1}
-                    onClick={() => change((current) => moveAdditionalWidget(current, widget.id, 1))}
-                  >
-                    <ArrowDown size={15} />
-                  </button>
-                  <select
-                    aria-label={`Size of ${WIDGET_META[widget.type].title}`}
-                    value={widget.size}
-                    onChange={(event) =>
-                      change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))
-                    }
-                  >
-                    <option value="sm">Small</option>
-                    <option value="md">Medium</option>
-                    <option value="lg">Large</option>
-                  </select>
-                  <button
-                    className="icon-button danger-hover"
-                    aria-label={`Remove ${WIDGET_META[widget.type].title}`}
-                    onClick={() => change((current) => removeWidget(current, widget.id))}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
+        <div className="alp-extra-widget-grid" ref={containerRef}>
+          {displayedWidgets.map((widget, index) => {
+            const cProps = cardProps(widget);
+            const dragHandle = editing ? (
+              <button
+                type="button"
+                className="widget-drag-handle"
+                aria-label={`Drag ${WIDGET_META[widget.type].title} to reorder`}
+                title="Drag to reorder"
+                {...dragHandleProps(widget.id)}
+              >
+                <GripVertical size={14} aria-hidden="true" />
+              </button>
+            ) : undefined;
+
+            return (
+              <article
+                key={widget.id}
+                id={`widget-${widget.type}`}
+                className={cProps.className}
+                style={cProps.style}
+              >
+                <WidgetContent
+                  widget={widget}
+                  data={data}
+                  tasks={tasks}
+                  completedToday={taskProgress.completedScheduledToday.length}
+                  scheduledToday={taskProgress.scheduledToday.length}
+                  completedAnyToday={taskProgress.completedToday.length}
+                  overdueCount={taskProgress.overdue.length}
+                  undatedCount={taskProgress.withoutDueDate.length}
+                  noDatesCount={taskProgress.withoutAnyDates.length}
+                  doneHabits={scheduledHabitsDone}
+                  flexibleHabits={flexibleHabits}
+                  scheduledHabits={scheduledHabits}
+                  weeklyTasks={weeklyTasks}
+                  todayKey={todayKey}
+                  onQuickAdd={onQuickAdd}
+                  dragHandle={dragHandle}
+                />
+                {editing && (
+                  <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
+                    <button
+                      className="icon-button"
+                      aria-label={`Move ${WIDGET_META[widget.type].title} up`}
+                      disabled={index === 0}
+                      onClick={() => change((current) => moveAdditionalWidget(current, widget.id, -1))}
+                    >
+                      <ArrowUp size={15} />
+                    </button>
+                    <button
+                      className="icon-button"
+                      aria-label={`Move ${WIDGET_META[widget.type].title} down`}
+                      disabled={index === displayedWidgets.length - 1}
+                      onClick={() => change((current) => moveAdditionalWidget(current, widget.id, 1))}
+                    >
+                      <ArrowDown size={15} />
+                    </button>
+                    <select
+                      aria-label={`Size of ${WIDGET_META[widget.type].title}`}
+                      value={widget.size}
+                      onChange={(event) =>
+                        change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))
+                      }
+                    >
+                      <option value="sm">Small</option>
+                      <option value="md">Medium</option>
+                      <option value="lg">Large</option>
+                    </select>
+                    <button
+                      className="icon-button danger-hover"
+                      aria-label={`Remove ${WIDGET_META[widget.type].title}`}
+                      onClick={() => change((current) => removeWidget(current, widget.id))}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          {isDragging && targetGrid && (
+            <div
+              className="widget-drop-ghost"
+              style={{
+                '--ghost-col': targetGrid.x + 1,
+                '--ghost-span-x': targetGrid.w,
+                '--ghost-row': targetGrid.y + 1,
+                '--ghost-span-y': targetGrid.h,
+              } as CSSProperties}
+              aria-hidden="true"
+            />
+          )}
         </div>
       </section>
     )}

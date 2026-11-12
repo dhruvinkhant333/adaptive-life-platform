@@ -921,10 +921,66 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
 .alp-additional-widgets > summary span:last-child { color: var(--muted); font-size: 8px; }
 .alp-widget-editor { padding: 12px; border-top: 1px solid var(--line); }
 .alp-extra-widgets { margin-top: 17px; }
-.alp-extra-widget-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.alp-extra-widget-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; position: relative; }
 .alp-extra-widget-grid .widget-card.span-sm { grid-column: span 4; }
 .alp-extra-widget-grid .widget-card.span-md { grid-column: span 6; }
 .alp-extra-widget-grid .widget-card.span-lg { grid-column: span 12; }
+
+@media (min-width: 901px) {
+  .alp-extra-widget-grid {
+    grid-auto-rows: 48px;
+  }
+  .alp-extra-widget-grid .widget-card {
+    grid-column: var(--col-start, auto) / span var(--col-span, 6);
+    grid-row: var(--row-start, auto) / span var(--row-span, 5);
+    transition: transform .2s cubic-bezier(0.2, 0, 0, 1), box-shadow .2s ease;
+  }
+  .alp-extra-widget-grid .widget-card.is-dragging {
+    z-index: 1000 !important;
+    opacity: .95;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45) !important;
+    pointer-events: none !important;
+    transition: none !important;
+  }
+  .alp-extra-widget-grid .widget-drop-ghost {
+    grid-column: var(--ghost-col) / span var(--ghost-span-x, 6);
+    grid-row: var(--ghost-row) / span var(--ghost-span-y, 4);
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    box-sizing: border-box;
+    pointer-events: none;
+    min-height: 180px;
+  }
+}
+
+.widget-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 3px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  flex: 0 0 auto;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.widget-drag-handle:hover {
+  background: var(--raised-hover);
+  color: var(--fg);
+  border-color: var(--line);
+}
+.widget-drag-handle:active,
+.widget-card.is-dragging .widget-drag-handle {
+  cursor: grabbing;
+  color: var(--accent);
+}
 
 .weekly-summary-subtitle { margin: 0 0 10px; color: var(--muted); font-size: calc(9px * var(--font-scale)); line-height: 1.5; }
 .weekly-task-summary li.is-today { color: var(--fg); font-weight: 700; }
@@ -964,6 +1020,7 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   .alp-up-next-card { width: 43%; min-width: 158px; }
   .alp-calendar-day { min-height: 32px; }
   .alp-extra-widget-grid .widget-card.span-sm { grid-column: span 6; }
+  .widget-drag-handle { display: none !important; }
 }
 @media (max-width: 760px) {
   .alp-dashboard-grid { grid-template-columns: minmax(0, 1fr); }

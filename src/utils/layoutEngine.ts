@@ -257,9 +257,9 @@ export function deriveDisplayLayout(
 export function expandOrphanWidgets(widgets: WidgetConfig[]): WidgetConfig[] {
   return widgets.map((widget) => {
     if (!widget.grid) return widget;
-    // Only expand medium widgets that have not been manually marked with custom dimensions
-    const isMedium = widget.size === 'md' && widget.grid.w === 6;
-    const hasCustomFlag = Boolean(widget.options?.customDimensions);
+    // Only expand medium widgets at the default left position (x: 0) that have not been customized
+    const isMedium = widget.size === 'md' && widget.grid.w === 6 && widget.grid.x === 0;
+    const hasCustomFlag = Boolean(widget.options?.customDimensions || widget.options?.customPosition);
     if (!isMedium || hasCustomFlag) {
       return widget;
     }
@@ -475,4 +475,79 @@ export function deriveResponsiveLayout(
       h: widget.grid?.h ?? 1,
     },
   }));
+}
+
+export interface SnapCoordinatesInput {
+  pointerDeltaX: number;
+  pointerDeltaY: number;
+  initialGrid: WidgetGrid;
+  containerWidth: number;
+  rowPitch?: number;
+  totalColumns?: number;
+  gap?: number;
+}
+
+/**
+ * Calculates snapped target grid coordinates (x, y) based on pointer delta and container geometry.
+ */
+export function calculateSnapCoordinates({
+  pointerDeltaX,
+  pointerDeltaY,
+  initialGrid,
+  containerWidth,
+  rowPitch = 60,
+  totalColumns = GRID_COLUMNS,
+  gap = 12,
+}: SnapCoordinatesInput): { x: number; y: number } {
+  const colPitch = containerWidth > 0 ? (containerWidth + gap) / totalColumns : 1;
+  const deltaCols = colPitch > 0 ? Math.round(pointerDeltaX / colPitch) : 0;
+  const deltaRows = rowPitch > 0 ? Math.round(pointerDeltaY / rowPitch) : 0;
+
+  const maxX = Math.max(0, totalColumns - initialGrid.w);
+  const x = Math.max(0, Math.min(maxX, initialGrid.x + deltaCols));
+  const y = Math.max(0, initialGrid.y + deltaRows);
+
+  return { x, y };
+}
+
+/**
+ * Computes a non-overlapping live preview layout during widget dragging.
+ * Positions the dragged widget at the target coordinates (clamped to grid bounds),
+ * cascades colliding widgets downward, and compacts remaining widgets upward.
+ */
+export function calculateDragPreview(
+  widgets: WidgetConfig[],
+  draggedId: string,
+  targetGrid: { x: number; y: number },
+  totalColumns: number = GRID_COLUMNS,
+): WidgetConfig[] {
+  const targetIndex = widgets.findIndex((w) => w.id === draggedId);
+  if (targetIndex < 0) return [...widgets];
+
+  const current = widgets[targetIndex];
+  const bounds = getWidgetBounds(current);
+  const currentGrid = current.grid ?? sizeToDefaultGrid(current, totalColumns);
+
+  const proposedGrid: WidgetGrid = clampPosition(
+    {
+      ...currentGrid,
+      x: targetGrid.x,
+      y: targetGrid.y,
+    },
+    bounds,
+    totalColumns,
+  );
+
+  const candidateWidgets = widgets.map((w) =>
+    w.id === draggedId
+      ? {
+          ...w,
+          grid: proposedGrid,
+          options: { ...w.options, customPosition: true },
+        }
+      : w,
+  );
+
+  const resolved = resolveCollisions(candidateWidgets, draggedId, totalColumns);
+  return compactLayout(resolved, { pinnedId: draggedId, totalColumns });
 }

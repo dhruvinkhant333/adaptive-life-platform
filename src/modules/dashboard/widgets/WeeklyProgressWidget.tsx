@@ -1,12 +1,14 @@
+import type { ReactNode } from 'react';
 import { TrendingUp, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 interface WeeklyProgressWidgetProps {
   weeklyTasks: { date: string; count: number }[];
   todayKey: string;
+  dragHandle?: ReactNode;
 }
 
-export function WeeklyProgressWidget({ weeklyTasks, todayKey }: WeeklyProgressWidgetProps) {
+export function WeeklyProgressWidget({ weeklyTasks, todayKey, dragHandle }: WeeklyProgressWidgetProps) {
   const totalCompleted = weeklyTasks.reduce((sum, item) => sum + item.count, 0);
   const maxCount = Math.max(1, ...weeklyTasks.map((item) => item.count));
   const hasCompletions = totalCompleted > 0;
@@ -15,6 +17,7 @@ export function WeeklyProgressWidget({ weeklyTasks, todayKey }: WeeklyProgressWi
     <>
       <header className="widget-header">
         <div className="widget-title-icon">
+          {dragHandle}
           <TrendingUp size={16} aria-hidden="true" />
           <h2>Weekly progress</h2>
         </div>
