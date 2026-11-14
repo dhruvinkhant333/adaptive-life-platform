@@ -11,6 +11,7 @@ import { PRESET_LABELS } from '../../data/presets';
 import { WIDGET_META } from '../../data/widgets';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
 import { useWidgetDrag } from '../../features/customization/useWidgetDrag';
+import { useWidgetResize } from '../../features/customization/useWidgetResize';
 import type { CalendarEntry, CalendarRangeResult } from '../../features/calendar';
 import { addDays, monthGridStartKey, toDateKey, weekStartDateKey } from '../../utils/dates';
 import { setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
@@ -101,6 +102,8 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
 
+  const isResizingRef = useRef(false);
+
   const {
     isDragging,
     targetGrid,
@@ -110,11 +113,31 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   } = useWidgetDrag({
     widgets: normalizedWidgets,
     onCommit: (next) => void changeWidgets(next),
-    enabled: editing,
+    enabled: editing && !isResizingRef.current,
     containerRef,
   });
 
-  const displayedWidgets = editing ? previewWidgets : normalizedWidgets;
+  const {
+    isResizing,
+    resizingId,
+    previewWidgets: resizePreviewWidgets,
+    resizeHandleProps,
+  } = useWidgetResize({
+    widgets: normalizedWidgets,
+    onCommit: (next) => void changeWidgets(next),
+    enabled: editing && !isDragging,
+    containerRef,
+  });
+
+  isResizingRef.current = isResizing;
+
+  const displayedWidgets = editing
+    ? isResizing
+      ? resizePreviewWidgets
+      : isDragging
+        ? previewWidgets
+        : normalizedWidgets
+    : normalizedWidgets;
   const saveCustom = async () => {
     if (!layoutName.trim()) return;
     try {
@@ -295,7 +318,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
               <article
                 key={widget.id}
                 id={`widget-${widget.type}`}
-                className={cProps.className}
+                className={`${cProps.className}${isResizing && resizingId === widget.id ? ' is-resizing' : ''}`}
                 style={cProps.style}
               >
                 <WidgetContent
@@ -317,7 +340,23 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
                   dragHandle={dragHandle}
                 />
                 {editing && (
-                  <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
+                  <>
+                    <button
+                      type="button"
+                      className="widget-resize-handle resize-handle-horizontal"
+                      {...resizeHandleProps(widget.id, 'horizontal')}
+                    />
+                    <button
+                      type="button"
+                      className="widget-resize-handle resize-handle-vertical"
+                      {...resizeHandleProps(widget.id, 'vertical')}
+                    />
+                    <button
+                      type="button"
+                      className="widget-resize-handle resize-handle-both"
+                      {...resizeHandleProps(widget.id, 'both')}
+                    />
+                    <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
                     <button
                       className="icon-button"
                       aria-label={`Move ${WIDGET_META[widget.type].title} up`}
@@ -353,7 +392,8 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
                       <X size={15} />
                     </button>
                   </div>
-                )}
+                </>
+              )}
               </article>
             );
           })}

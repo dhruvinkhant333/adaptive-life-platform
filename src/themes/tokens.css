@@ -942,6 +942,12 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
     pointer-events: none !important;
     transition: none !important;
   }
+  .alp-extra-widget-grid .widget-card.is-resizing {
+    z-index: 20 !important;
+    transition: none !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25) !important;
+    outline: 1px solid var(--accent);
+  }
   .alp-extra-widget-grid .widget-drop-ghost {
     grid-column: var(--ghost-col) / span var(--ghost-span-x, 6);
     grid-row: var(--ghost-row) / span var(--ghost-span-y, 4);
@@ -980,6 +986,126 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
 .widget-card.is-dragging .widget-drag-handle {
   cursor: grabbing;
   color: var(--accent);
+}
+
+.widget-resize-handle {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (min-width: 901px) {
+  .widget-resize-handle {
+    display: block;
+  }
+}
+
+.widget-card:hover .widget-resize-handle,
+.widget-card:focus-within .widget-resize-handle,
+.widget-resize-handle:focus-visible,
+.widget-card.is-resizing .widget-resize-handle {
+  opacity: 1;
+}
+
+.resize-handle-horizontal {
+  top: 8px;
+  right: 0;
+  bottom: 22px;
+  width: 12px;
+  cursor: col-resize;
+}
+
+.resize-handle-horizontal::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 24px;
+  border-radius: 2px;
+  background: var(--line-strong, var(--line));
+  transition: background-color 0.15s ease, height 0.15s ease, width 0.15s ease;
+}
+
+.resize-handle-horizontal:hover::after,
+.resize-handle-horizontal:focus-visible::after,
+.widget-card.is-resizing .resize-handle-horizontal::after {
+  background: var(--accent);
+  height: 32px;
+  width: 4px;
+}
+
+.resize-handle-vertical {
+  left: 8px;
+  right: 22px;
+  bottom: 0;
+  height: 12px;
+  cursor: row-resize;
+}
+
+.resize-handle-vertical::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  height: 3px;
+  width: 24px;
+  border-radius: 2px;
+  background: var(--line-strong, var(--line));
+  transition: background-color 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.resize-handle-vertical:hover::after,
+.resize-handle-vertical:focus-visible::after,
+.widget-card.is-resizing .resize-handle-vertical::after {
+  background: var(--accent);
+  width: 32px;
+  height: 4px;
+}
+
+.resize-handle-both {
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+}
+
+.resize-handle-both::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--line-strong, var(--line));
+  border-bottom: 2px solid var(--line-strong, var(--line));
+  border-bottom-right-radius: 2px;
+  transition: border-color 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.resize-handle-both:hover::after,
+.resize-handle-both:focus-visible::after,
+.widget-card.is-resizing .resize-handle-both::after {
+  border-color: var(--accent);
+  width: 10px;
+  height: 10px;
+}
+
+.widget-resize-handle:focus-visible {
+  outline: 2px solid var(--accent-focus, var(--accent));
+  outline-offset: 1px;
 }
 
 .weekly-summary-subtitle { margin: 0 0 10px; color: var(--muted); font-size: calc(9px * var(--font-scale)); line-height: 1.5; }
