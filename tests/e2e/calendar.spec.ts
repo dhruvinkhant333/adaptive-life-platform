@@ -23,7 +23,7 @@ test('desktop calendar switches between Month and Agenda and restores URL state'
   await expect(page.getByRole('table')).toBeVisible();
   await expect(page).toHaveURL(/view=month/);
   await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('table')).toBeVisible();
+  await expect(page).not.toHaveURL(new RegExp(`date=${today()}`));
   await page.getByRole('button', { name: 'Today' }).click();
   await expect(page).toHaveURL(new RegExp(`date=${today()}`));
 });
