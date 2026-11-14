@@ -4,7 +4,7 @@ A responsive, local-first life-management prototype built with React, TypeScript
 
 ## Requirements
 
-- Node.js 22.12+ on the 22.x line (recommended and used in CI), 24.x, or 26+ (the locked Vitest version's supported lines)
+- Node.js 22.13.0+ on the 22.x line (recommended and used in CI for ESLint 10 compatibility), 24.x, or 26+ (the locked Vitest version's supported lines)
 - npm 10 or newer
 - A modern browser with IndexedDB support
 

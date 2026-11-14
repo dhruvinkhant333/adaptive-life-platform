@@ -41,7 +41,7 @@ describe('Today’s Focus selections', () => {
   });
 
   it('rejects Inbox and completed additions, resets on date change, retains completed selections and ignores stale IDs', () => {
-    let focus = focusForDate({ date: '2026-11-09', taskIds: ['kept', 'deleted'] }, '2026-11-09');
+    const focus = focusForDate({ date: '2026-11-09', taskIds: ['kept', 'deleted'] }, '2026-11-09');
     expect(focusForDate(focus, '2026-11-10')).toEqual({ date: '2026-11-10', taskIds: [] });
     const inbox = task('inbox', { planningStatus: 'inbox' });
     const done = task('done', { status: 'done', completedAt: 1 });
