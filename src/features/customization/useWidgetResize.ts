@@ -296,16 +296,23 @@ export function useWidgetResize({
         cancelResize();
       }
     };
+    const onWindowResize = () => {
+      if (typeof window !== 'undefined' && window.innerWidth <= 900 && sessionRef.current) {
+        cancelResize();
+      }
+    };
 
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('blur', onWindowBlur);
+      window.addEventListener('resize', onWindowResize);
     }
 
     return () => {
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('blur', onWindowBlur);
+        window.removeEventListener('resize', onWindowResize);
       }
     };
   }, [cancelResize]);
