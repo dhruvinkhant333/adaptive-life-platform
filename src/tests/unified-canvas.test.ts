@@ -241,7 +241,7 @@ describe('Unified Adaptive Canvas — Layout Versioning & Intentional Removal Re
     expect(rawAfterUpgrade?.version).toBe(2);
 
     // 3. User intentionally removes BOTH dailyPlan and calendarCompact from this modern v2 layout
-    let customized = upgraded.filter((w) => w.type !== 'dailyPlan' && w.type !== 'calendarCompact');
+    const customized = upgraded.filter((w) => w.type !== 'dailyPlan' && w.type !== 'calendarCompact');
     expect(customized.some((w) => w.type === 'dailyPlan')).toBe(false);
     expect(customized.some((w) => w.type === 'calendarCompact')).toBe(false);
 
