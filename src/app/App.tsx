@@ -26,6 +26,9 @@ export function App() {
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const preferencesRef = useRef(preferences);
   const [widgets, setWidgetsState] = useState<WidgetConfig[]>(defaultWidgets('balanced'));
+  const layoutWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const writeSeqRef = useRef(0);
+  const latestAppliedSeqRef = useRef(0);
   const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
   const [completedFocus, setCompletedFocus] = useState<FocusSession[]>([]);
@@ -126,18 +129,53 @@ export function App() {
     }
   };
   const switchPreset: AppData['switchPreset'] = async (preset) => {
-    const nextWidgets = await loadPresetLayout(repos.layouts, preset);
-    const nextPrefs = await repos.preferences.save({ preset });
-    commitPreferences(nextPrefs);
-    setWidgetsState(nextWidgets);
+    const seq = ++writeSeqRef.current;
+    const switchOp = layoutWriteQueueRef.current.then(async () => {
+      const nextWidgets = await loadPresetLayout(repos.layouts, preset);
+      const nextPrefs = await repos.preferences.save({ preset });
+      if (seq >= latestAppliedSeqRef.current) {
+        latestAppliedSeqRef.current = seq;
+        commitPreferences(nextPrefs);
+        setWidgetsState(nextWidgets);
+      }
+    });
+    layoutWriteQueueRef.current = switchOp.catch((error) => {
+      console.error('Failed to switch preset layout:', error);
+    });
+    await switchOp;
   };
-  const setWidgets: AppData['setWidgets'] = async (next) => {
-    await savePresetLayout(repos.layouts, preferences.preset, next);
-    setWidgetsState(next);
+  const setWidgets: AppData['setWidgets'] = (next) => {
+    const seq = ++writeSeqRef.current;
+    const targetPreset = preferencesRef.current.preset;
+
+    const writeOp = layoutWriteQueueRef.current.then(async () => {
+      await savePresetLayout(repos.layouts, targetPreset, next);
+      if (seq >= latestAppliedSeqRef.current && preferencesRef.current.preset === targetPreset) {
+        latestAppliedSeqRef.current = seq;
+        setWidgetsState(next);
+      }
+    });
+
+    layoutWriteQueueRef.current = writeOp.catch((error) => {
+      console.error('Failed to persist layout:', error);
+    });
+
+    return writeOp;
   };
   const restoreWidgets: AppData['restoreWidgets'] = async () => {
-    await resetPresetLayout(repos.layouts, preferences.preset);
-    setWidgetsState(defaultWidgets(preferences.preset));
+    const seq = ++writeSeqRef.current;
+    const targetPreset = preferencesRef.current.preset;
+    const resetOp = layoutWriteQueueRef.current.then(async () => {
+      await resetPresetLayout(repos.layouts, targetPreset);
+      if (seq >= latestAppliedSeqRef.current && preferencesRef.current.preset === targetPreset) {
+        latestAppliedSeqRef.current = seq;
+        setWidgetsState(defaultWidgets(targetPreset));
+      }
+    });
+    layoutWriteQueueRef.current = resetOp.catch((error) => {
+      console.error('Failed to restore default layout:', error);
+    });
+    await resetOp;
   };
   const savePersonalLayout: AppData['savePersonalLayout'] = async (name) => {
     await saveCustomLayout(repos.layouts, name, widgets);

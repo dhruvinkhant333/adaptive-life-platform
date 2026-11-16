@@ -12,6 +12,7 @@
   --fg: #f0f3f8;
   --muted: #aab5c5;
   --subtle: #78869a;
+  --line-strong: #78869a;
   --accent: #3b82f6;
   --on-accent: #0b1220;
   --accent-hover: color-mix(in srgb, var(--accent) 84%, #ffffff 16%);
@@ -42,6 +43,7 @@
   --fg: #18332e;
   --muted: #62756f;
   --subtle: #7b8b85;
+  --line-strong: #7b8b85;
   --accent: #168c78;
   --on-accent: #ffffff;
   --accent-hover: color-mix(in srgb, var(--accent) 84%, #000000 16%);
@@ -933,7 +935,11 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   .alp-extra-widget-grid .widget-card {
     grid-column: var(--col-start, auto) / span var(--col-span, 6);
     grid-row: var(--row-start, auto) / span var(--row-span, 5);
+    min-height: 0;
     transition: transform .2s cubic-bezier(0.2, 0, 0, 1), box-shadow .2s ease;
+  }
+  .alp-extra-widget-grid .widget-card .widget-body {
+    overflow-y: auto;
   }
   .alp-extra-widget-grid .widget-card.is-dragging {
     z-index: 1000 !important;

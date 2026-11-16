@@ -60,11 +60,18 @@ export interface UseWidgetResizeOptions {
 export interface ResizeHandleProps {
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  onBlur: (event: React.FocusEvent<HTMLElement>) => void;
   style: CSSProperties;
   'aria-label': string;
   role: string;
   tabIndex: number;
   'aria-disabled'?: boolean;
+  'aria-orientation'?: 'horizontal' | 'vertical';
+  'aria-valuenow'?: number;
+  'aria-valuemin'?: number;
+  'aria-valuemax'?: number;
+  'aria-valuetext'?: string;
+  'aria-roledescription'?: string;
   'data-resize-axis': ResizeAxis;
   'data-widget-id': string;
 }
@@ -74,6 +81,8 @@ export interface UseWidgetResizeResult {
   isResizing: boolean;
   /** The widget ID currently being resized, or null when idle. */
   resizingId: string | null;
+  /** Whether an active preview layout (pointer drag or keyboard) is currently being displayed. */
+  hasPreview: boolean;
   /** The live preview layout during active resizing, or the original widgets array when idle. */
   previewWidgets: WidgetConfig[];
   /** Returns accessible event handlers and attributes for a widget's resize handle element. */
@@ -89,6 +98,7 @@ export interface ActiveResizeSession {
   axis: ResizeAxis;
   startX: number;
   startY: number;
+  containerWidth?: number;
   initialGrid: WidgetGrid;
   bounds: WidgetGridBounds;
   activated: boolean;
@@ -186,11 +196,35 @@ export function getResizeHandleCursor(axis: ResizeAxis): string {
 }
 
 /**
+ * Checks whether two layout widget arrays are equivalent in count, order, and grid coordinates.
+ */
+export function isLayoutEquivalent(
+  a: WidgetConfig[] | null,
+  b: WidgetConfig[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const wa = a[i];
+    const wb = b[i];
+    if (wa.id !== wb.id) return false;
+    const ga = wa.grid;
+    const gb = wb.grid;
+    if (!ga && !gb) continue;
+    if (!ga || !gb) return false;
+    if (ga.x !== gb.x || ga.y !== gb.y || ga.w !== gb.w || ga.h !== gb.h) return false;
+  }
+  return true;
+}
+
+/**
  * Returns an accessible descriptive label identifying the widget and resize direction.
  */
 export function getResizeHandleAriaLabel(
   axis: ResizeAxis,
   widgetTitle?: string,
+  currentGrid?: { w: number; h: number },
 ): string {
   const name = widgetTitle ? ` ${widgetTitle}` : '';
   switch (axis) {
@@ -199,8 +233,51 @@ export function getResizeHandleAriaLabel(
     case 'vertical':
       return `Resize${name} vertically`;
     case 'both':
+      if (currentGrid) {
+        return `Resize${name} in both directions (currently ${currentGrid.w} columns by ${currentGrid.h} rows). Use arrow keys to adjust.`;
+      }
       return `Resize${name} in both directions`;
   }
+}
+
+/**
+ * Generates standards-compliant WAI-ARIA 1.2 attributes for 1D and 2D resize handles.
+ */
+export function buildResizeHandleAriaProps(
+  axis: ResizeAxis,
+  currentGrid: WidgetGrid,
+  bounds: WidgetGridBounds,
+  widgetTitle?: string,
+  totalColumns: number = GRID_COLUMNS,
+) {
+  const effectiveMaxW = Math.max(bounds.minW, Math.min(bounds.maxW, totalColumns - currentGrid.x));
+  const isSeparator = axis === 'horizontal' || axis === 'vertical';
+  const role = isSeparator ? 'separator' : 'button';
+
+  return {
+    role,
+    'aria-label': getResizeHandleAriaLabel(axis, widgetTitle, currentGrid),
+    ...(axis === 'horizontal'
+      ? {
+          'aria-orientation': 'vertical' as const,
+          'aria-valuenow': currentGrid.w,
+          'aria-valuemin': bounds.minW,
+          'aria-valuemax': effectiveMaxW,
+          'aria-valuetext': `${currentGrid.w} columns wide`,
+        }
+      : axis === 'vertical'
+        ? {
+            'aria-orientation': 'horizontal' as const,
+            'aria-valuenow': currentGrid.h,
+            'aria-valuemin': bounds.minH,
+            'aria-valuemax': bounds.maxH,
+            'aria-valuetext': `${currentGrid.h} rows high`,
+          }
+        : {
+            'aria-roledescription': '2D corner resize handle',
+            // WAI-ARIA 1.2: role="button" must not have aria-valuenow, valuemin, valuemax, valuetext
+          }),
+  };
 }
 
 /**
@@ -260,45 +337,145 @@ export function useWidgetResize({
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
 
+  // Keyboard debounce state & refs
+  const keyboardDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCommitWidgetsRef = useRef<WidgetConfig[] | null>(null);
+  const lastCommittedWidgetsRef = useRef<WidgetConfig[] | null>(null);
+  const isKeyboardCancelledRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const prevWidgetsRef = useRef(widgets);
+
+  // Dedicated component mount lifecycle tracker
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Distinguish self-commit echoes from externally superseding layout replacements
+  useEffect(() => {
+    // If incoming widgets is equivalent to previous canonical widgets, no external change occurred
+    if (isLayoutEquivalent(widgets, prevWidgetsRef.current)) {
+      return;
+    }
+
+    const isSelfCommit =
+      lastCommittedWidgetsRef.current !== null &&
+      isLayoutEquivalent(widgets, lastCommittedWidgetsRef.current);
+
+    prevWidgetsRef.current = widgets;
+
+    if (isSelfCommit) {
+      // Echo of our own commit: clear snapshot, preserve any newer in-flight keystrokes
+      lastCommittedWidgetsRef.current = null;
+    } else {
+      // External layout replacement (preset switch, default reset, etc.):
+      // Abort any pending uncommitted debounce immediately so it cannot leak
+      if (keyboardDebounceTimerRef.current) {
+        clearTimeout(keyboardDebounceTimerRef.current);
+        keyboardDebounceTimerRef.current = null;
+      }
+      isKeyboardCancelledRef.current = false;
+      pendingCommitWidgetsRef.current = null;
+      lastCommittedWidgetsRef.current = null;
+      if (isMountedRef.current) {
+        setPreviewWidgetsState(null);
+      }
+    }
+  }, [widgets]);
+
+  const flushPendingKeyboardCommit = useCallback(() => {
+    if (keyboardDebounceTimerRef.current) {
+      clearTimeout(keyboardDebounceTimerRef.current);
+      keyboardDebounceTimerRef.current = null;
+    }
+    if (isKeyboardCancelledRef.current) {
+      pendingCommitWidgetsRef.current = null;
+      lastCommittedWidgetsRef.current = null;
+      isKeyboardCancelledRef.current = false;
+      if (isMountedRef.current) {
+        setPreviewWidgetsState(null);
+      }
+      return;
+    }
+    if (pendingCommitWidgetsRef.current) {
+      const toCommit = pendingCommitWidgetsRef.current;
+      pendingCommitWidgetsRef.current = null;
+      lastCommittedWidgetsRef.current = toCommit;
+      if (isMountedRef.current) {
+        setPreviewWidgetsState(null);
+      }
+      onCommitRef.current(toCommit);
+    }
+  }, []);
+
   const cancelResize = useCallback(() => {
+    if (keyboardDebounceTimerRef.current) {
+      clearTimeout(keyboardDebounceTimerRef.current);
+      keyboardDebounceTimerRef.current = null;
+    }
+    isKeyboardCancelledRef.current = true;
+    pendingCommitWidgetsRef.current = null;
+    lastCommittedWidgetsRef.current = null;
+
     const session = sessionRef.current;
-    if (!session) return;
+    if (session) {
+      // 1. Session ref is cleared FIRST to prevent re-entrant cancellation during release
+      sessionRef.current = null;
+      previewRef.current = null;
 
-    // 1. Session ref is cleared FIRST to prevent re-entrant cancellation during release
-    sessionRef.current = null;
-    previewRef.current = null;
+      // 2. Safely release pointer capture at most once
+      safeReleaseCapture(session);
 
-    // 2. Safely release pointer capture at most once
-    safeReleaseCapture(session);
+      // 3. Reset interaction state (cancellation never commits)
+      if (isMountedRef.current) {
+        setIsResizing(false);
+        setResizingId(null);
+      }
+    }
 
-    // 3. Reset interaction state (cancellation never commits)
-    setIsResizing(false);
-    setResizingId(null);
-    setPreviewWidgetsState(null);
+    if (isMountedRef.current) {
+      setPreviewWidgetsState(null);
+    }
   }, []);
 
   // Cancel any active resize session if editing becomes disabled
   useEffect(() => {
-    if (!enabled && sessionRef.current) {
-      cancelResize();
+    if (!enabled) {
+      if (sessionRef.current) cancelResize();
+      flushPendingKeyboardCommit();
     }
-  }, [enabled, cancelResize]);
+  }, [enabled, cancelResize, flushPendingKeyboardCommit]);
 
   // Keyboard Escape and window blur cancellation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && sessionRef.current) {
-        cancelResize();
+      if (e.key === 'Escape') {
+        if (sessionRef.current) {
+          cancelResize();
+        }
+        if (pendingCommitWidgetsRef.current || keyboardDebounceTimerRef.current) {
+          if (keyboardDebounceTimerRef.current) {
+            clearTimeout(keyboardDebounceTimerRef.current);
+            keyboardDebounceTimerRef.current = null;
+          }
+          isKeyboardCancelledRef.current = true;
+          pendingCommitWidgetsRef.current = null;
+          setPreviewWidgetsState(null);
+        }
       }
     };
     const onWindowBlur = () => {
       if (sessionRef.current) {
         cancelResize();
       }
+      flushPendingKeyboardCommit();
     };
     const onWindowResize = () => {
-      if (typeof window !== 'undefined' && window.innerWidth <= 900 && sessionRef.current) {
-        cancelResize();
+      if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+        if (sessionRef.current) cancelResize();
+        flushPendingKeyboardCommit();
       }
     };
 
@@ -315,7 +492,7 @@ export function useWidgetResize({
         window.removeEventListener('resize', onWindowResize);
       }
     };
-  }, [cancelResize]);
+  }, [cancelResize, flushPendingKeyboardCommit]);
 
   // Window listeners for pointer move, release, cancellation, and capture loss
   useEffect(() => {
@@ -341,14 +518,11 @@ export function useWidgetResize({
         setResizingId(session.widgetId);
       }
 
-      const containerRect = containerRef.current?.getBoundingClientRect();
-      const containerWidth = containerRect && containerRect.width > 0 ? containerRect.width : 1200;
-
       const snapped = calculateSnapDimensions({
         pointerDeltaX: effectiveDeltaX,
         pointerDeltaY: effectiveDeltaY,
         initialGrid: session.initialGrid,
-        containerWidth,
+        containerWidth: session.containerWidth ?? 1200,
         rowPitch,
         totalColumns,
         gap,
@@ -433,13 +607,22 @@ export function useWidgetResize({
     window.addEventListener('lostpointercapture', onLostPointerCapture, true);
 
     return () => {
+      if (keyboardDebounceTimerRef.current) {
+        clearTimeout(keyboardDebounceTimerRef.current);
+        keyboardDebounceTimerRef.current = null;
+      }
+      if (pendingCommitWidgetsRef.current && !isKeyboardCancelledRef.current) {
+        const toCommit = pendingCommitWidgetsRef.current;
+        pendingCommitWidgetsRef.current = null;
+        onCommitRef.current(toCommit);
+      }
       cancelResize();
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerCancel);
       window.removeEventListener('lostpointercapture', onLostPointerCapture, true);
     };
-  }, [cancelResize, containerRef, gap, rowPitch, totalColumns]);
+  }, [cancelResize, gap, rowPitch, totalColumns]);
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLElement>, widgetId: string, axis: ResizeAxis) => {
@@ -468,6 +651,9 @@ export function useWidgetResize({
         // Browser fallback handled by window listeners
       }
 
+      const containerRect = containerRef.current?.getBoundingClientRect();
+      const containerWidth = containerRect && containerRect.width > 0 ? containerRect.width : 1200;
+
       sessionRef.current = {
         pointerId: e.pointerId,
         handleEl,
@@ -475,6 +661,7 @@ export function useWidgetResize({
         axis,
         startX: e.clientX,
         startY: e.clientY,
+        containerWidth,
         initialGrid,
         bounds,
         activated: false,
@@ -482,7 +669,7 @@ export function useWidgetResize({
         captureReleased: false,
       };
     },
-    [enabled, totalColumns],
+    [containerRef, enabled, totalColumns],
   );
 
   const handleKeyDown = useCallback(
@@ -491,11 +678,26 @@ export function useWidgetResize({
       // Do not accept keyboard resize while a pointer drag is active
       if (sessionRef.current !== null) return;
 
+      // Space and Enter activate the button and immediately flush pending keyboard commit
+      // e.preventDefault() prevents default page scrolling on Space and native button/form actions
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        flushPendingKeyboardCommit();
+        return;
+      }
+
       if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         return;
       }
 
-      const widget = widgetsRef.current.find((w) => w.id === widgetId);
+      isKeyboardCancelledRef.current = false;
+
+      // Accumulate steps: calculate against pending layout if one exists from rapid keystrokes, otherwise current widgets
+      const baseWidgets =
+        pendingCommitWidgetsRef.current ??
+        lastCommittedWidgetsRef.current ??
+        widgetsRef.current;
+      const widget = baseWidgets.find((w) => w.id === widgetId);
       if (!widget) return;
 
       const bounds = getWidgetBounds(widget);
@@ -513,40 +715,59 @@ export function useWidgetResize({
               ? { h: step.h }
               : { w: step.w, h: step.h };
 
-        const nextWidgets = calculateResizePreview(widgetsRef.current, widgetId, targetDims, totalColumns);
-        onCommitRef.current(nextWidgets);
+        const nextWidgets = calculateResizePreview(baseWidgets, widgetId, targetDims, totalColumns);
+        pendingCommitWidgetsRef.current = nextWidgets;
+        setPreviewWidgetsState(nextWidgets);
+
+        if (keyboardDebounceTimerRef.current) {
+          clearTimeout(keyboardDebounceTimerRef.current);
+        }
+        keyboardDebounceTimerRef.current = setTimeout(() => {
+          flushPendingKeyboardCommit();
+        }, 350);
+      } else {
+        e.preventDefault();
       }
     },
-    [enabled, totalColumns],
+    [enabled, flushPendingKeyboardCommit, totalColumns],
   );
 
   const resizeHandleProps = useCallback(
     (widgetId: string, axis: ResizeAxis): ResizeHandleProps => {
-      const widget = widgetsRef.current.find((w) => w.id === widgetId);
+      const currentWidgets =
+        pendingCommitWidgetsRef.current ??
+        previewRef.current ??
+        lastCommittedWidgetsRef.current ??
+        widgetsRef.current;
+      const widget = currentWidgets.find((w) => w.id === widgetId);
       const widgetTitle = widget ? (WIDGET_META[widget.type]?.title ?? widget.id) : undefined;
+      const bounds = widget ? getWidgetBounds(widget) : { minW: 1, maxW: 12, minH: 1, maxH: 24, defaultW: 6, defaultH: 5 };
+      const currentGrid = widget?.grid ?? (widget ? sizeToDefaultGrid(widget, totalColumns) : { w: 6, h: 5, x: 0, y: 0 });
+      const ariaProps = buildResizeHandleAriaProps(axis, currentGrid, bounds, widgetTitle, totalColumns);
 
       return {
         onPointerDown: (e: ReactPointerEvent<HTMLElement>) => handlePointerDown(e, widgetId, axis),
         onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => handleKeyDown(e, widgetId, axis),
+        onBlur: () => flushPendingKeyboardCommit(),
         style: {
           touchAction: 'none',
           cursor: getResizeHandleCursor(axis),
           userSelect: 'none',
         },
-        'aria-label': getResizeHandleAriaLabel(axis, widgetTitle),
-        role: 'button',
         tabIndex: enabled ? 0 : -1,
         'aria-disabled': enabled ? undefined : true,
         'data-resize-axis': axis,
         'data-widget-id': widgetId,
+        ...ariaProps,
       };
     },
-    [enabled, handleKeyDown, handlePointerDown],
+    [enabled, flushPendingKeyboardCommit, handleKeyDown, handlePointerDown, totalColumns],
   );
 
   return {
     isResizing,
     resizingId,
+    hasPreview: previewWidgetsState !== null,
     previewWidgets: previewWidgetsState ?? widgets,
     resizeHandleProps,
     cancelResize,

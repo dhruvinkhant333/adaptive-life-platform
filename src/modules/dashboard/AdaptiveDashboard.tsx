@@ -85,7 +85,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const focusedTasks = resolveFocusTasks(savedFocus, tasks);
   const focusedIds = new Set(focusedTasks.map((task) => task.id));
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const activeWidgetConfigs = data.widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type));
+  const activeWidgetConfigs = useMemo(
+    () => data.widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type)),
+    [data.widgets],
+  );
   const normalizedWidgets = useMemo(() => {
     return editing
       ? deriveCanonicalLayout(activeWidgetConfigs)
@@ -97,7 +100,9 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   );
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
-    try { await data.setWidgets(deriveCanonicalLayout(widgets)); }
+    const core = data.widgets.filter((widget) => HIDDEN_CORE_WIDGETS.has(widget.type));
+    const merged = [...core, ...widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type))];
+    try { await data.setWidgets(deriveCanonicalLayout(merged)); }
     catch (error) { data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.'); }
   };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
@@ -120,8 +125,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const {
     isResizing,
     resizingId,
+    hasPreview: hasResizePreview,
     previewWidgets: resizePreviewWidgets,
     resizeHandleProps,
+    cancelResize,
   } = useWidgetResize({
     widgets: normalizedWidgets,
     onCommit: (next) => void changeWidgets(next),
@@ -129,10 +136,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     containerRef,
   });
 
-  isResizingRef.current = isResizing;
+  isResizingRef.current = isResizing || hasResizePreview;
 
   const displayedWidgets = editing
-    ? isResizing
+    ? (hasResizePreview || isResizing)
       ? resizePreviewWidgets
       : isDragging
         ? previewWidgets
@@ -206,7 +213,8 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       </div>
       <div className="alp-dashboard-actions">
         <label className="alp-experience-picker">Experience
-          <select aria-label="Experience preset" value={data.preferences.preset} onChange={(event) => {
+          <select aria-label="Experience preset" value={data.preferences.preset} onPointerDown={() => cancelResize()} onChange={(event) => {
+            cancelResize();
             void data.switchPreset(event.target.value as typeof data.preferences.preset).catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Experience could not be changed.'));
           }}>
             {Object.entries(PRESET_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -375,11 +383,20 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
                     </button>
                     <select
                       aria-label={`Size of ${WIDGET_META[widget.type].title}`}
-                      value={widget.size}
-                      onChange={(event) =>
-                        change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))
-                      }
+                      value={widget.options?.customDimensions ? 'custom' : widget.size}
+                      onChange={(event) => {
+                        const nextSize = event.target.value as WidgetConfig['size'];
+                        if (nextSize === 'sm' || nextSize === 'md' || nextSize === 'lg') {
+                          cancelResize();
+                          change((current) => resizeWidget(current, widget.id, nextSize));
+                        }
+                      }}
                     >
+                      {widget.options?.customDimensions && (
+                        <option value="custom">
+                          Custom ({widget.grid?.w ?? 6}×{widget.grid?.h ?? 5})
+                        </option>
+                      )}
                       <option value="sm">Small</option>
                       <option value="md">Medium</option>
                       <option value="lg">Large</option>
@@ -417,7 +434,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       <summary><span><Grip size={15} /> Additional dashboard widgets</span><span>{editing ? 'Close customization' : 'Optional information panels'}</span></summary>
       <div className="alp-widget-editor">
         <div className="editor-title"><div><h2>Personalize your workspace</h2><p>Your {PRESET_LABELS[data.preferences.preset]} layout remains saved separately.</p></div>
-          <button className="button secondary" onClick={(event) => { event.preventDefault(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
+          <button className="button secondary" onPointerDown={() => cancelResize()} onClick={(event) => { event.preventDefault(); cancelResize(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
         </div>
         <div className="widget-library" aria-label="Dashboard library">
           {availableWidgets(data.widgets).filter((type) => !HIDDEN_CORE_WIDGETS.has(type)).map((type) => <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}><Plus size={15} /><span><b>{WIDGET_META[type].title}</b><small>{WIDGET_META[type].description}</small></span></button>)}
@@ -425,7 +442,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         </div>
         <div className="editor-bottom">
           <div className="personal-layouts">
-            {data.customLayouts.length > 0 && <select aria-label="Load personal layout" defaultValue="" onChange={(event) => { if (event.target.value) void loadCustom(event.target.value); }}><option value="">Load saved layout…</option>{data.customLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select>}
+            {data.customLayouts.length > 0 && <select aria-label="Load personal layout" defaultValue="" onChange={(event) => { if (event.target.value) { cancelResize(); void loadCustom(event.target.value); } }}><option value="">Load saved layout…</option>{data.customLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select>}
             {savingLayout ? <form className="save-layout-form" onSubmit={(event) => { event.preventDefault(); void saveCustom(); }}><input aria-label="Personal layout name" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Layout name" required /><button type="submit" className="text-button">Save</button></form> : <button className="text-button" onClick={() => setSavingLayout(true)}>Save as personal layout</button>}
           </div>
         </div>

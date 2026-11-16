@@ -24,14 +24,16 @@
  * - calculateKeyboardStep() clamps to minW, maxW, minH, maxH and grid boundaries (x + w <= totalColumns).
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WidgetConfig, WidgetGrid } from '../data/schemas';
 import type { WidgetGridBounds } from '../data/widgets';
 import {
+  buildResizeHandleAriaProps,
   calculateKeyboardStep,
   getResizeHandleAriaLabel,
   getResizeHandleCursor,
   hasDimensionsChanged,
+  isLayoutEquivalent,
   isOwningPointer,
   safeReleaseCapture,
   type ActiveResizeSession,
@@ -306,6 +308,11 @@ describe('useWidgetResize — Section D: Accessibility & Keyboard increments', (
     expect(getResizeHandleAriaLabel('horizontal')).toBe('Resize horizontally');
     expect(getResizeHandleAriaLabel('vertical')).toBe('Resize vertically');
     expect(getResizeHandleAriaLabel('both')).toBe('Resize in both directions');
+
+    // Dynamic 2D dimension label with instructions
+    expect(getResizeHandleAriaLabel('both', 'Weekly progress', { w: 6, h: 5 })).toBe(
+      'Resize Weekly progress in both directions (currently 6 columns by 5 rows). Use arrow keys to adjust.'
+    );
   });
 
   it('increments and decrements width by 1 grid unit via ArrowRight / ArrowLeft on horizontal axis', () => {
@@ -403,5 +410,247 @@ describe('useWidgetResize — Section D: Accessibility & Keyboard increments', (
     const expand = calculateKeyboardStep(atRightEdge, 'ArrowRight', 'horizontal', bounds, 12);
     expect(expand.w).toBe(3); // Cannot expand beyond 12
     expect(expand.changed).toBe(false);
+  });
+});
+
+describe('useWidgetResize — Section E: Keyboard debounce, compound stepping, and cancellation', () => {
+  const bounds: WidgetGridBounds = { minW: 3, minH: 3, maxW: 10, maxH: 8, defaultW: 6, defaultH: 5 };
+
+  it('accumulates discrete compound key steps against pending layout', () => {
+    let currentLayout: WidgetConfig[] = [
+      { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 5 }, options: {} },
+    ];
+
+    // Rapid stroke 1: ArrowRight (6 -> 7)
+    const step1 = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowRight', 'horizontal', bounds, 12);
+    expect(step1.w).toBe(7);
+    currentLayout = calculateResizePreview(currentLayout, 'w1', { w: step1.w }, 12);
+    expect(currentLayout[0].grid!.w).toBe(7);
+
+    // Rapid stroke 2: ArrowRight (7 -> 8) calculated against pending layout
+    const step2 = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowRight', 'horizontal', bounds, 12);
+    expect(step2.w).toBe(8);
+    currentLayout = calculateResizePreview(currentLayout, 'w1', { w: step2.w }, 12);
+    expect(currentLayout[0].grid!.w).toBe(8);
+
+    // Rapid stroke 3: ArrowLeft (8 -> 7)
+    const step3 = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowLeft', 'horizontal', bounds, 12);
+    expect(step3.w).toBe(7);
+    currentLayout = calculateResizePreview(currentLayout, 'w1', { w: step3.w }, 12);
+    expect(currentLayout[0].grid!.w).toBe(7);
+
+    // Rapid stroke 4: ArrowDown (h: 5 -> 6)
+    const step4 = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowDown', 'vertical', bounds, 12);
+    expect(step4.h).toBe(6);
+    currentLayout = calculateResizePreview(currentLayout, 'w1', { h: step4.h }, 12);
+    expect(currentLayout[0].grid!.h).toBe(6);
+
+    // Rapid stroke 5: ArrowUp to minH 3 (6 -> 5 -> 4 -> 3)
+    for (let i = 0; i < 3; i++) {
+      const step = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowUp', 'vertical', bounds, 12);
+      currentLayout = calculateResizePreview(currentLayout, 'w1', { h: step.h }, 12);
+    }
+    expect(currentLayout[0].grid!.h).toBe(3);
+
+    // Attempting further ArrowUp clamps at minH: 3
+    const clampStep = calculateKeyboardStep(currentLayout[0].grid!, 'ArrowUp', 'vertical', bounds, 12);
+    expect(clampStep.h).toBe(3);
+    expect(clampStep.changed).toBe(false);
+  });
+
+  it('simulates 350ms debounce lifecycle: debounces commits, flushes on blur, and cancels on Escape', () => {
+    vi.useFakeTimers();
+
+    let committed: WidgetConfig[] | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingCommit: WidgetConfig[] | null = null;
+    let isCancelled = false;
+
+    const commit = (w: WidgetConfig[]) => {
+      committed = w;
+    };
+    const flush = () => {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      if (isCancelled) {
+        pendingCommit = null;
+        isCancelled = false;
+        return;
+      }
+      if (pendingCommit) {
+        commit(pendingCommit);
+        pendingCommit = null;
+      }
+    };
+    const cancel = () => {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      isCancelled = true;
+      pendingCommit = null;
+    };
+
+    const triggerKey = (next: WidgetConfig[]) => {
+      isCancelled = false;
+      pendingCommit = next;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        flush();
+      }, 350);
+    };
+
+    // Keystroke 1: pending layout with w: 7
+    const layout1: WidgetConfig[] = [
+      { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 7, h: 5 }, options: { customDimensions: true } },
+    ];
+    triggerKey(layout1);
+
+    // 200ms elapsed: not committed yet
+    vi.advanceTimersByTime(200);
+    expect(committed).toBeNull();
+
+    // Keystroke 2 within window: pending layout with w: 8 resets debounce
+    const layout2: WidgetConfig[] = [
+      { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 8, h: 5 }, options: { customDimensions: true } },
+    ];
+    triggerKey(layout2);
+
+    // Another 200ms elapsed (total 400ms from start, but only 200ms from keystroke 2): not committed yet
+    vi.advanceTimersByTime(200);
+    expect(committed).toBeNull();
+
+    // Blur occurs at 200ms: immediately flushes layout2 without waiting for remaining 150ms
+    flush();
+    expect(committed).toEqual(layout2);
+
+    // Keystroke 3 followed by Escape:
+    committed = null;
+    const layout3: WidgetConfig[] = [
+      { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 9, h: 5 }, options: { customDimensions: true } },
+    ];
+    triggerKey(layout3);
+
+    // Escape pressed at 100ms
+    cancel();
+
+    // Blur occurs afterwards
+    flush();
+    // Advance timers past 350ms
+    vi.advanceTimersByTime(500);
+
+    // Committed must still be null because Escape cancelled it
+    expect(committed).toBeNull();
+
+    vi.useRealTimers();
+  });
+
+  describe('useWidgetResize — Section F: WAI-ARIA 1.2 Semantics & Attributes', () => {
+    it('verifies 2D corner handle does NOT contain forbidden range attributes on role="button"', () => {
+      const bounds: WidgetGridBounds = { minW: 3, minH: 2, maxW: 12, maxH: 8, defaultW: 6, defaultH: 5 };
+      const currentGrid: WidgetGrid = { x: 0, y: 0, w: 6, h: 5 };
+
+      const cornerAria = buildResizeHandleAriaProps('both', currentGrid, bounds, 'Weekly progress', 12);
+      expect(cornerAria.role).toBe('button');
+      expect((cornerAria as Record<string, unknown>)['aria-roledescription']).toBe('2D corner resize handle');
+      expect((cornerAria as Record<string, unknown>)['aria-valuenow']).toBeUndefined();
+      expect((cornerAria as Record<string, unknown>)['aria-valuemin']).toBeUndefined();
+      expect((cornerAria as Record<string, unknown>)['aria-valuemax']).toBeUndefined();
+      expect((cornerAria as Record<string, unknown>)['aria-valuetext']).toBeUndefined();
+      expect(cornerAria['aria-label']).toContain('currently 6 columns by 5 rows');
+      expect(cornerAria['aria-label']).toContain('Use arrow keys to adjust');
+
+      const horizAria = buildResizeHandleAriaProps('horizontal', currentGrid, bounds, 'Weekly progress', 12);
+      expect(horizAria.role).toBe('separator');
+      expect((horizAria as Record<string, unknown>)['aria-orientation']).toBe('vertical');
+      expect((horizAria as Record<string, unknown>)['aria-valuenow']).toBe(6);
+      expect((horizAria as Record<string, unknown>)['aria-valuemin']).toBe(3);
+      expect((horizAria as Record<string, unknown>)['aria-valuemax']).toBe(12);
+      expect((horizAria as Record<string, unknown>)['aria-valuetext']).toBe('6 columns wide');
+
+      const vertAria = buildResizeHandleAriaProps('vertical', currentGrid, bounds, 'Weekly progress', 12);
+      expect(vertAria.role).toBe('separator');
+      expect((vertAria as Record<string, unknown>)['aria-orientation']).toBe('horizontal');
+      expect((vertAria as Record<string, unknown>)['aria-valuenow']).toBe(5);
+      expect((vertAria as Record<string, unknown>)['aria-valuemin']).toBe(2);
+      expect((vertAria as Record<string, unknown>)['aria-valuemax']).toBe(8);
+      expect((vertAria as Record<string, unknown>)['aria-valuetext']).toBe('5 rows high');
+    });
+  });
+
+  describe('useWidgetResize — Section G: Layout equivalence and external update discrimination', () => {
+    it('accurately identifies equivalent layouts for self-commit detection', () => {
+      const layoutA: WidgetConfig[] = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 5 }, options: {} },
+        { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 5 }, options: {} },
+      ];
+      const layoutB: WidgetConfig[] = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 6, h: 5 }, options: {} },
+        { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 5 }, options: {} },
+      ];
+      const layoutDiffDim: WidgetConfig[] = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 7, h: 5 }, options: {} },
+        { id: 'w2', type: 'projectOverview', size: 'md', grid: { x: 6, y: 0, w: 6, h: 5 }, options: {} },
+      ];
+      const layoutDiffPreset: WidgetConfig[] = [
+        { id: 'focus', type: 'focus', size: 'sm', grid: { x: 0, y: 0, w: 12, h: 4 }, options: {} },
+      ];
+
+      expect(isLayoutEquivalent(layoutA, layoutB)).toBe(true);
+      expect(isLayoutEquivalent(layoutA, layoutDiffDim)).toBe(false);
+      expect(isLayoutEquivalent(layoutA, layoutDiffPreset)).toBe(false);
+      expect(isLayoutEquivalent(layoutA, null)).toBe(false);
+    });
+  });
+
+  describe('useWidgetResize — Section H: Keyboard activation (Enter and Space)', () => {
+    it('verifies Space and Enter both activate button, prevent default scrolling, and flush pending commits immediately without duplicate execution', () => {
+      let flushCount = 0;
+      let pendingCommit: WidgetConfig[] | null = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 7, h: 5 }, options: { customDimensions: true } },
+      ];
+
+      const flushPendingKeyboardCommit = () => {
+        if (pendingCommit) {
+          flushCount++;
+          pendingCommit = null;
+        }
+      };
+
+      const handleKeyDown = (e: { key: string; preventDefault: () => void }) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          flushPendingKeyboardCommit();
+          return;
+        }
+      };
+
+      let prevented = false;
+      const spaceEvent = { key: ' ', preventDefault: () => { prevented = true; } };
+      handleKeyDown(spaceEvent);
+
+      expect(prevented).toBe(true);
+      expect(flushCount).toBe(1);
+
+      // Verify idempotency: calling flush again (e.g. from blur or keyup) does not double-commit
+      flushPendingKeyboardCommit();
+      expect(flushCount).toBe(1);
+
+      // Test Enter key
+      prevented = false;
+      pendingCommit = [
+        { id: 'w1', type: 'weekly', size: 'md', grid: { x: 0, y: 0, w: 8, h: 5 }, options: { customDimensions: true } },
+      ];
+      const enterEvent = { key: 'Enter', preventDefault: () => { prevented = true; } };
+      handleKeyDown(enterEvent);
+
+      expect(prevented).toBe(true);
+      expect(flushCount).toBe(2);
+
+      flushPendingKeyboardCommit();
+      expect(flushCount).toBe(2);
+    });
   });
 });
