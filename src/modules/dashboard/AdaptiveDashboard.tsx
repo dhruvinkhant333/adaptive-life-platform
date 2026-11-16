@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, ChevronLeft,
   ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Plus, RotateCcw, Sparkles, Target, X,
+  FileText,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTaskStore } from '../../app/providers/services';
@@ -18,12 +19,12 @@ import { setShowCompletedForContext, showCompletedForContext } from '../../utils
 import { remainingMs } from '../../utils/timer';
 import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
 import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
-import { deriveCanonicalLayout, deriveDisplayLayout } from '../../utils/layoutEngine';
+import { deriveCanonicalLayout, deriveDisplayLayout, findVacantGridSlots } from '../../utils/layoutEngine';
 import { WidgetContent } from './Dashboard';
+import { QuickNoteWidget, StickyNoteWidget, ChecklistWidget, NotesLibraryModal } from './notes';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
 
-const HIDDEN_CORE_WIDGETS = new Set(['welcome', 'habits', 'focus']);
 const pad2 = (value: number) => String(value).padStart(2, '0');
 const dateAtNoon = (key: string) => new Date(`${key}T12:00:00`);
 const formatLongDate = (key: string) => new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(dateAtNoon(key));
@@ -47,6 +48,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [editing, setEditing] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
   const [layoutName, setLayoutName] = useState('');
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
 
   const monthFirst = monthStart(monthCursor);
   const monthLast = monthEnd(monthCursor);
@@ -85,24 +87,18 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const focusedTasks = resolveFocusTasks(savedFocus, tasks);
   const focusedIds = new Set(focusedTasks.map((task) => task.id));
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const activeWidgetConfigs = useMemo(
-    () => data.widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type)),
-    [data.widgets],
-  );
   const normalizedWidgets = useMemo(() => {
     return editing
-      ? deriveCanonicalLayout(activeWidgetConfigs)
-      : deriveDisplayLayout(activeWidgetConfigs, 12);
-  }, [activeWidgetConfigs, editing]);
+      ? deriveCanonicalLayout(data.widgets)
+      : deriveDisplayLayout(data.widgets, 12);
+  }, [data.widgets, editing]);
   const { taskProgress, scheduledHabits, doneHabits: scheduledHabitsDone, flexibleHabits, weeklyTasks } = useMemo(
     () => deriveDashboardMetrics(tasks, data.habits, data.habitSchedules, data.habitLogs, todayKey),
     [data.habitLogs, data.habitSchedules, data.habits, tasks, todayKey],
   );
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
-    const core = data.widgets.filter((widget) => HIDDEN_CORE_WIDGETS.has(widget.type));
-    const merged = [...core, ...widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type))];
-    try { await data.setWidgets(deriveCanonicalLayout(merged)); }
+    try { await data.setWidgets(deriveCanonicalLayout(widgets)); }
     catch (error) { data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.'); }
   };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
@@ -145,6 +141,15 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         ? previewWidgets
         : normalizedWidgets
     : normalizedWidgets;
+
+  const hasOptionalWidgets = displayedWidgets.some((w) =>
+    !['welcome', 'habits', 'focus', 'dailyPlan', 'calendarCompact', 'upNext'].includes(w.type),
+  );
+
+  const vacantSlots = useMemo(
+    () => (editing ? findVacantGridSlots(displayedWidgets, 12, 4, 3, 2) : []),
+    [displayedWidgets, editing],
+  );
   const saveCustom = async () => {
     if (!layoutName.trim()) return;
     try {
@@ -204,6 +209,414 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     void data.updatePreferences({ todayFocus: next }).catch((error) => data.showError(error instanceof Error ? error.message : 'Focus marker could not be saved.'));
   };
 
+  const renderWidgetBody = (widget: WidgetConfig, dragHandle?: ReactNode) => {
+    switch (widget.type) {
+      case 'welcome':
+        return (
+          <section className="alp-greeting-card" aria-label="Daily overview">
+            <div className="alp-greeting-copy">
+              {dragHandle}
+              <span className="alp-greeting-kicker"><Sparkles size={14} /> YOUR PERSONAL WORKSPACE</span>
+              <h2>{selectedIsToday ? 'Make today count.' : 'Make room for what matters.'}</h2>
+              <p>{selectedTasks.length} {selectedTasks.length === 1 ? 'task' : 'tasks'} · {selectedHabits.length} {selectedHabits.length === 1 ? 'habit' : 'habits'} · {selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</p>
+            </div>
+            <LandscapeIllustration />
+          </section>
+        );
+      case 'dailyPlan':
+        return (
+          <div className="alp-daily-plan-container">
+            <section className="alp-quick-capture" aria-label="Quick task entry">
+              <form className="alp-quick-capture-form" onSubmit={(event) => void createInlineTask(event)}>
+                <Plus size={17} aria-hidden="true" />
+                <input aria-label="Quick capture task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task… press Enter to save" maxLength={200} />
+                <button className="alp-capture-submit" type="submit" disabled={!draft.trim()} aria-label="Add task"><ArrowUpRight size={17} /></button>
+              </form>
+              <div className="alp-capture-shortcuts" role="group" aria-label="Task date shortcuts">
+                <button type="button" className={quickDate === 'inbox' ? 'selected' : ''} aria-pressed={quickDate === 'inbox'} onClick={() => setQuickDate('inbox')}><Inbox size={13} /> Inbox</button>
+                <button type="button" className={quickDate === 'today' ? 'selected' : ''} aria-pressed={quickDate === 'today'} onClick={() => setQuickDate('today')}><CalendarDays size={13} /> Today</button>
+                <button type="button" className={quickDate === 'tomorrow' ? 'selected' : ''} aria-pressed={quickDate === 'tomorrow'} onClick={() => setQuickDate('tomorrow')}>Tomorrow</button>
+                <button type="button" className={quickDate === 'week' ? 'selected' : ''} aria-pressed={quickDate === 'week'} onClick={() => setQuickDate('week')}>Next week</button>
+                <button type="button" className="alp-advanced-add" onClick={() => { setQuickDate('custom'); onQuickAdd(); }}>More options <ChevronDown size={13} /></button>
+              </div>
+            </section>
+
+            <section className="alp-daily-plan panel" aria-label={selectedIsToday ? 'Today’s tasks' : 'Daily plan'}>
+              <div className="alp-section-heading">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {dragHandle}
+                  <div>
+                    <h2>{selectedIsToday ? "Today's tasks" : 'Daily plan'}</h2>
+                    <p>{formatLongDate(selectedDate)} · Tasks, habits and events together</p>
+                  </div>
+                </div>
+                <div className="alp-daily-summary">
+                  <b>{doneTasks + doneHabits}</b>
+                  <span>{selectedTasks.length + selectedHabits.length ? `of ${selectedTasks.length + selectedHabits.length} complete` : `${selectedEvents.length} events`}</span>
+                  <label className="check-label alp-show-completed">
+                    <input
+                      type="checkbox"
+                      aria-label="Show completed"
+                      checked={showCompleted}
+                      onChange={(event) => {
+                        void data.updatePreferences({
+                          showCompletedByContext: setShowCompletedForContext(data.preferences, 'today', event.target.checked),
+                        }).catch((error) => data.showError(error instanceof Error ? error.message : 'Completed-task preference could not be saved.'));
+                      }}
+                    /> Show completed
+                  </label>
+                </div>
+              </div>
+              {(selectedTasks.length + selectedHabits.length) > 0 && (
+                <div
+                  className="alp-daily-progress"
+                  role="progressbar"
+                  aria-label="Daily activity completion"
+                  aria-valuemin={0}
+                  aria-valuemax={selectedTasks.length + selectedHabits.length}
+                  aria-valuenow={doneTasks + doneHabits}
+                >
+                  <span style={{ width: `${Math.round(((doneTasks + doneHabits) / (selectedTasks.length + selectedHabits.length)) * 100)}%` }} />
+                </div>
+              )}
+              <div className="alp-daily-list">
+                {selectedTasks.map((task) => (
+                  <DailyTaskRow
+                    key={`task:${task.id}`}
+                    task={task}
+                    focused={selectedIsToday && focusedIds.has(task.id)}
+                    focusDisabled={!selectedIsToday}
+                    onToggleFocus={() => toggleTodayFocus(task.id)}
+                    onToggle={() => void toggleTask(task.id).catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Task status could not be changed.'))}
+                  />
+                ))}
+                {selectedHabits.map((habit) => {
+                  const canCheckIn = selectedIsToday;
+                  const schedule = habitScheduleForDate(habit.sourceId, data.habitSchedules, selectedDate);
+                  return (
+                    <div className="alp-daily-row" key={habit.id}>
+                      <button
+                        className={`check-control ${habit.checkedIn ? 'checked habit-check' : ''}`}
+                        disabled={!canCheckIn}
+                        title={canCheckIn ? `${habit.checkedIn ? 'Undo' : 'Complete'} ${habit.title}` : 'Habit check-ins can currently be recorded for today only'}
+                        aria-label={`${habit.checkedIn ? 'Undo' : 'Complete'} ${habit.title}`}
+                        onClick={() => void data.setHabitCheckIn(habit.sourceId, !habit.checkedIn).catch((error) => data.showError(error instanceof Error ? error.message : 'Habit check-in failed.'))}
+                      >
+                        {habit.checkedIn && <Check size={12} />}
+                      </button>
+                      <span className="alp-entry-symbol habit"><Flame size={15} /></span>
+                      <span className="alp-daily-row-copy">
+                        <b>{habit.title}</b>
+                        <small>{schedule ? schedule.type === 'weeklyTarget' ? 'Flexible weekly goal' : `Habit · ${habitScheduleSummary(schedule)}` : 'Habit'}</small>
+                      </span>
+                      <span className="alp-entry-kind habit">Habit</span>
+                    </div>
+                  );
+                })}
+                {selectedEvents.map((entry) => <CalendarEventRow key={entry.id} entry={entry} date={selectedDate} />)}
+                {!dailyCount && (
+                  <div className="alp-daily-empty">
+                    <span className="alp-empty-icon"><CalendarDays size={20} /></span>
+                    <b>Nothing planned for this day</b>
+                    <p>Add a task or choose another date from your Calendar.</p>
+                    <button className="button primary" onClick={onQuickAdd}><Plus size={14} /> Add activity</button>
+                  </div>
+                )}
+              </div>
+              <div className="alp-daily-footer">
+                <Link to="/plan">View all tasks <ArrowUpRight size={13} /></Link>
+                <Link to="/habits">Manage habits <ArrowUpRight size={13} /></Link>
+                <Link to={`/plan/calendar?date=${selectedDate}&view=month`}>Open calendar <ArrowUpRight size={13} /></Link>
+              </div>
+            </section>
+          </div>
+        );
+      case 'calendarCompact':
+        return (
+          <MiniCalendarPanel
+            monthLabel={monthLabel}
+            monthFirst={monthFirst}
+            monthLast={monthLast}
+            gridDays={gridDays}
+            selectedDate={selectedDate}
+            todayKey={todayKey}
+            entries={entries}
+            loading={calendarLoading}
+            onSelectDate={selectDate}
+            onMonthChange={(delta) => setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1))}
+            onToday={() => selectDate(todayKey)}
+            dragHandle={dragHandle}
+          />
+        );
+      case 'focus':
+        return <FocusPanel data={data} candidates={tasks.filter((task) => task.status === 'open').slice(0, 30)} dragHandle={dragHandle} />;
+      case 'habits':
+        return (
+          <section className="alp-side-card alp-weekly-habits" aria-label="Habits" style={{ height: '100%', boxSizing: 'border-box' }}>
+            <div className="alp-side-card-heading">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {dragHandle}
+                <h2>Flexible routines</h2>
+              </div>
+              <Link to="/habits">Manage</Link>
+            </div>
+            {flexibleHabits.length > 0 ? (
+              flexibleHabits.slice(0, 4).map((habit) => {
+                const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey);
+                const progress = weeklyProgress(habit, data.habitLogs, weekStartDateKey(todayKey), data.habitSchedules, todayKey);
+                return (
+                  <div className="alp-flexible-habit" key={habit.id}>
+                    <span>{habit.name}</span>
+                    <small>{progress.done}/{schedule?.type === 'weeklyTarget' ? schedule.weeklyTarget : 0} this week</small>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="muted-copy">No flexible routines configured.</p>
+            )}
+          </section>
+        );
+      case 'upNext':
+        return (
+          <div className="alp-up-next-card panel" style={{ margin: 0, width: '100%', height: '100%', boxSizing: 'border-box' }}>
+            <div className="alp-up-next-heading">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                {dragHandle}
+                <span className="alp-up-next-dot" /> <b>Up next</b>
+              </div>
+              <Link to={`/plan/calendar?date=${selectedDate}&view=month`}>Calendar <ArrowUpRight size={12} /></Link>
+            </div>
+            <UpNext entries={entries} selectedDate={selectedDate} />
+          </div>
+        );
+      case 'quickNote': {
+        const noteId = widget.options?.noteId as string | undefined;
+        const note = noteId ? data.notes.find((n) => n.id === noteId) : undefined;
+        if (!note || note.type !== 'quickNote') {
+          return (
+            <div className="alp-note-widget panel" style={{ height: '100%', padding: '16px', boxSizing: 'border-box' }}>
+              <div className="alp-note-header">
+                {dragHandle}
+                <b style={{ fontSize: '11px' }}>Quick note not found</b>
+                <button
+                  type="button"
+                  className="alp-note-btn"
+                  aria-label="Remove widget"
+                  onClick={() => void change((prev) => removeWidget(prev, widget.id))}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <p style={{ fontSize: '9px', color: 'var(--muted)', margin: '8px 0' }}>This note may have been deleted or detached.</p>
+              <button
+                type="button"
+                className="button secondary"
+                style={{ fontSize: '9px', padding: '4px 8px', alignSelf: 'flex-start' }}
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'quickNote', title: '', content: '' });
+                    void change((prev) => prev.map((w) => w.id === widget.id ? { ...w, options: { ...w.options, noteId: newNote.id } } : w));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Failed to create note');
+                  }
+                }}
+              >
+                Create new note
+              </button>
+            </div>
+          );
+        }
+        return (
+          <QuickNoteWidget
+            note={note}
+            widgetId={widget.id}
+            onUpdate={async (id, patch) => {
+              await data.updateNote(id, patch);
+            }}
+            onDetach={() => {
+              void change((prev) => removeWidget(prev, widget.id));
+            }}
+            onDelete={async (id) => {
+              await data.deleteNote(id);
+            }}
+            onDuplicate={async (src) => {
+              try {
+                const dup = await data.createNote({
+                  type: 'quickNote',
+                  title: src.title ? `${src.title} (Copy)` : '',
+                  content: src.content,
+                  pinned: src.pinned,
+                });
+                void change((prev) => addWidget(prev, 'quickNote', { options: { noteId: dup.id } }));
+              } catch (e) {
+                data.showError(e instanceof Error ? e.message : 'Failed to duplicate note');
+              }
+            }}
+            dragHandle={dragHandle}
+          />
+        );
+      }
+      case 'stickyNote': {
+        const noteId = widget.options?.noteId as string | undefined;
+        const note = noteId ? data.notes.find((n) => n.id === noteId) : undefined;
+        if (!note || note.type !== 'stickyNote') {
+          return (
+            <div className="alp-sticky-note-card" style={{ height: '100%', padding: '16px', boxSizing: 'border-box' }}>
+              <div className="alp-note-header">
+                {dragHandle}
+                <b style={{ fontSize: '11px' }}>Sticky note not found</b>
+                <button
+                  type="button"
+                  className="alp-note-btn"
+                  aria-label="Remove widget"
+                  onClick={() => void change((prev) => removeWidget(prev, widget.id))}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <p style={{ fontSize: '9px', color: 'var(--muted)', margin: '8px 0' }}>This sticky note may have been deleted.</p>
+              <button
+                type="button"
+                className="button secondary"
+                style={{ fontSize: '9px', padding: '4px 8px', alignSelf: 'flex-start' }}
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'stickyNote', title: '', content: '', color: 'yellow' });
+                    void change((prev) => prev.map((w) => w.id === widget.id ? { ...w, options: { ...w.options, noteId: newNote.id } } : w));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Failed to create sticky note');
+                  }
+                }}
+              >
+                Create new sticky note
+              </button>
+            </div>
+          );
+        }
+        return (
+          <StickyNoteWidget
+            note={note}
+            widgetId={widget.id}
+            onUpdate={async (id, patch) => {
+              await data.updateNote(id, patch);
+            }}
+            onDetach={() => {
+              void change((prev) => removeWidget(prev, widget.id));
+            }}
+            onDelete={async (id) => {
+              await data.deleteNote(id);
+            }}
+            onDuplicate={async (src) => {
+              try {
+                const dup = await data.createNote({
+                  type: 'stickyNote',
+                  title: src.title ? `${src.title} (Copy)` : '',
+                  content: src.content,
+                  color: src.color,
+                  pinned: src.pinned,
+                });
+                void change((prev) => addWidget(prev, 'stickyNote', { options: { noteId: dup.id } }));
+              } catch (e) {
+                data.showError(e instanceof Error ? e.message : 'Failed to duplicate sticky note');
+              }
+            }}
+            dragHandle={dragHandle}
+          />
+        );
+      }
+      case 'checklist': {
+        const noteId = widget.options?.noteId as string | undefined;
+        const note = noteId ? data.notes.find((n) => n.id === noteId) : undefined;
+        if (!note || note.type !== 'checklist') {
+          return (
+            <div className="alp-note-widget panel" style={{ height: '100%', padding: '16px', boxSizing: 'border-box' }}>
+              <div className="alp-note-header">
+                {dragHandle}
+                <b style={{ fontSize: '11px' }}>Checklist not found</b>
+                <button
+                  type="button"
+                  className="alp-note-btn"
+                  aria-label="Remove widget"
+                  onClick={() => void change((prev) => removeWidget(prev, widget.id))}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <p style={{ fontSize: '9px', color: 'var(--muted)', margin: '8px 0' }}>This checklist may have been deleted.</p>
+              <button
+                type="button"
+                className="button secondary"
+                style={{ fontSize: '9px', padding: '4px 8px', alignSelf: 'flex-start' }}
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'checklist', title: '' });
+                    void change((prev) => prev.map((w) => w.id === widget.id ? { ...w, options: { ...w.options, noteId: newNote.id } } : w));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Failed to create checklist');
+                  }
+                }}
+              >
+                Create new checklist
+              </button>
+            </div>
+          );
+        }
+        return (
+          <ChecklistWidget
+            note={note}
+            widgetId={widget.id}
+            onUpdateTitle={async (id, title) => {
+              await data.updateNote(id, { title });
+            }}
+            onAddItem={async (noteId, text) => {
+              await data.addChecklistItem(noteId, text);
+            }}
+            onUpdateItem={async (noteId, itemId, text) => {
+              await data.updateChecklistItem(noteId, itemId, text);
+            }}
+            onToggleItem={async (noteId, itemId) => {
+              await data.toggleChecklistItem(noteId, itemId);
+            }}
+            onDeleteItem={async (noteId, itemId) => {
+              await data.deleteChecklistItem(noteId, itemId);
+            }}
+            onTogglePin={async (id, pinned) => {
+              await data.updateNote(id, { pinned });
+            }}
+            onDetach={() => {
+              void change((prev) => removeWidget(prev, widget.id));
+            }}
+            onDelete={async (id) => {
+              await data.deleteNote(id);
+            }}
+            dragHandle={dragHandle}
+          />
+        );
+      }
+      default:
+        return (
+          <WidgetContent
+            widget={widget}
+            data={data}
+            tasks={tasks}
+            completedToday={taskProgress.completedScheduledToday.length}
+            scheduledToday={taskProgress.scheduledToday.length}
+            completedAnyToday={taskProgress.completedToday.length}
+            overdueCount={taskProgress.overdue.length}
+            undatedCount={taskProgress.withoutDueDate.length}
+            noDatesCount={taskProgress.withoutAnyDates.length}
+            doneHabits={scheduledHabitsDone}
+            flexibleHabits={flexibleHabits}
+            scheduledHabits={scheduledHabits}
+            weeklyTasks={weeklyTasks}
+            todayKey={todayKey}
+            onQuickAdd={onQuickAdd}
+            dragHandle={dragHandle}
+          />
+        );
+    }
+  };
+
   return <section className="page alp-dashboard-page">
     <div className="alp-dashboard-toolbar">
       <div className="alp-dashboard-heading">
@@ -212,6 +625,9 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         <p className="subheading">{dailyCount ? `You have ${dailyCount} ${dailyCount === 1 ? 'activity' : 'activities'} planned${selectedIsToday ? ' for today' : ' for this day'}.` : 'A clear view of what matters, when it matters.'}</p>
       </div>
       <div className="alp-dashboard-actions">
+        <button className="button secondary" onClick={() => setIsLibraryOpen(true)}>
+          <FileText size={15} /> Notes
+        </button>
         <label className="alp-experience-picker">Experience
           <select aria-label="Experience preset" value={data.preferences.preset} onPointerDown={() => cancelResize()} onChange={(event) => {
             cancelResize();
@@ -224,237 +640,267 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       </div>
     </div>
 
-    <div className="alp-dashboard-grid">
-      <div className="alp-dashboard-main-column">
-        <section className="alp-greeting-card" aria-label="Daily overview">
-          <div className="alp-greeting-copy">
-            <span className="alp-greeting-kicker"><Sparkles size={14} /> YOUR PERSONAL WORKSPACE</span>
-            <h2>{selectedIsToday ? 'Make today count.' : 'Make room for what matters.'}</h2>
-            <p>{selectedTasks.length} {selectedTasks.length === 1 ? 'task' : 'tasks'} · {selectedHabits.length} {selectedHabits.length === 1 ? 'habit' : 'habits'} · {selectedEvents.length} {selectedEvents.length === 1 ? 'event' : 'events'}</p>
-          </div>
-          <LandscapeIllustration />
-          <div className="alp-up-next-card">
-            <div className="alp-up-next-heading"><span className="alp-up-next-dot" /> <b>Up next</b><Link to={`/plan/calendar?date=${selectedDate}&view=month`}>Calendar <ArrowUpRight size={12} /></Link></div>
-            <UpNext entries={entries} selectedDate={selectedDate} />
-          </div>
-        </section>
+    <div
+      className={`alp-dashboard-canvas alp-extra-widget-grid ${hasOptionalWidgets ? 'alp-extra-widgets' : ''}`}
+      ref={containerRef}
+    >
+      {displayedWidgets.map((widget, index) => {
+        const cProps = cardProps(widget);
+        const dragHandle = editing ? (
+          <button
+            type="button"
+            className="widget-drag-handle"
+            aria-label={`Drag ${WIDGET_META[widget.type]?.title ?? widget.type} to reorder`}
+            title="Drag to reorder"
+            {...dragHandleProps(widget.id)}
+          >
+            <GripVertical size={14} aria-hidden="true" />
+          </button>
+        ) : undefined;
 
-        <section className="alp-quick-capture" aria-label="Quick task entry">
-          <form className="alp-quick-capture-form" onSubmit={(event) => void createInlineTask(event)}>
-            <Plus size={17} aria-hidden="true" />
-            <input aria-label="Quick capture task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a task… press Enter to save" maxLength={200} />
-            <button className="alp-capture-submit" type="submit" disabled={!draft.trim()} aria-label="Add task"><ArrowUpRight size={17} /></button>
-          </form>
-          <div className="alp-capture-shortcuts" role="group" aria-label="Task date shortcuts">
-            <button type="button" className={quickDate === 'inbox' ? 'selected' : ''} aria-pressed={quickDate === 'inbox'} onClick={() => setQuickDate('inbox')}><Inbox size={13} /> Inbox</button>
-            <button type="button" className={quickDate === 'today' ? 'selected' : ''} aria-pressed={quickDate === 'today'} onClick={() => setQuickDate('today')}><CalendarDays size={13} /> Today</button>
-            <button type="button" className={quickDate === 'tomorrow' ? 'selected' : ''} aria-pressed={quickDate === 'tomorrow'} onClick={() => setQuickDate('tomorrow')}>Tomorrow</button>
-            <button type="button" className={quickDate === 'week' ? 'selected' : ''} aria-pressed={quickDate === 'week'} onClick={() => setQuickDate('week')}>Next week</button>
-            <button type="button" className="alp-advanced-add" onClick={() => { setQuickDate('custom'); onQuickAdd(); }}>More options <ChevronDown size={13} /></button>
-          </div>
-        </section>
-
-        <section className="alp-daily-plan panel" aria-label={selectedIsToday ? 'Today’s tasks' : 'Daily plan'}>
-          <div className="alp-section-heading">
-            <div><h2>{selectedIsToday ? "Today's tasks" : 'Daily plan'}</h2><p>{formatLongDate(selectedDate)} · Tasks, habits and events together</p></div>
-            <div className="alp-daily-summary"><b>{doneTasks + doneHabits}</b><span>{selectedTasks.length + selectedHabits.length ? `of ${selectedTasks.length + selectedHabits.length} complete` : `${selectedEvents.length} events`}</span><label className="check-label alp-show-completed"><input type="checkbox" aria-label="Show completed" checked={showCompleted} onChange={(event) => { void data.updatePreferences({ showCompletedByContext: setShowCompletedForContext(data.preferences, 'today', event.target.checked) }).catch((error) => data.showError(error instanceof Error ? error.message : 'Completed-task preference could not be saved.')); }} /> Show completed</label></div>
-          </div>
-          {(selectedTasks.length + selectedHabits.length) > 0 && <div className="alp-daily-progress" role="progressbar" aria-label="Daily activity completion" aria-valuemin={0} aria-valuemax={selectedTasks.length + selectedHabits.length} aria-valuenow={doneTasks + doneHabits}><span style={{ width: `${Math.round(((doneTasks + doneHabits) / (selectedTasks.length + selectedHabits.length)) * 100)}%` }} /></div>}
-          <div className="alp-daily-list">
-            {selectedTasks.map((task) => <DailyTaskRow key={`task:${task.id}`} task={task} focused={selectedIsToday && focusedIds.has(task.id)} focusDisabled={!selectedIsToday} onToggleFocus={() => toggleTodayFocus(task.id)} onToggle={() => void toggleTask(task.id).catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Task status could not be changed.'))} />)}
-            {selectedHabits.map((habit) => {
-              const canCheckIn = selectedIsToday;
-              const schedule = habitScheduleForDate(habit.sourceId, data.habitSchedules, selectedDate);
-              return <div className="alp-daily-row" key={habit.id}>
-                <button className={`check-control ${habit.checkedIn ? 'checked habit-check' : ''}`} disabled={!canCheckIn} title={canCheckIn ? `${habit.checkedIn ? 'Undo' : 'Complete'} ${habit.title}` : 'Habit check-ins can currently be recorded for today only'} aria-label={`${habit.checkedIn ? 'Undo' : 'Complete'} ${habit.title}`} onClick={() => void data.setHabitCheckIn(habit.sourceId, !habit.checkedIn).catch((error) => data.showError(error instanceof Error ? error.message : 'Habit check-in failed.'))}>{habit.checkedIn && <Check size={12} />}</button>
-                <span className="alp-entry-symbol habit"><Flame size={15} /></span>
-                <span className="alp-daily-row-copy"><b>{habit.title}</b><small>{schedule ? schedule.type === 'weeklyTarget' ? 'Flexible weekly goal' : `Habit · ${habitScheduleSummary(schedule)}` : 'Habit'}</small></span>
-                <span className="alp-entry-kind habit">Habit</span>
-              </div>;
-            })}
-            {selectedEvents.map((entry) => <CalendarEventRow key={entry.id} entry={entry} date={selectedDate} />)}
-            {!dailyCount && <div className="alp-daily-empty"><span className="alp-empty-icon"><CalendarDays size={20} /></span><b>Nothing planned for this day</b><p>Add a task or choose another date from your Calendar.</p><button className="button primary" onClick={onQuickAdd}><Plus size={14} /> Add activity</button></div>}
-          </div>
-          <div className="alp-daily-footer"><Link to="/plan">View all tasks <ArrowUpRight size={13} /></Link><Link to="/habits">Manage habits <ArrowUpRight size={13} /></Link><Link to={`/plan/calendar?date=${selectedDate}&view=month`}>Open calendar <ArrowUpRight size={13} /></Link></div>
-        </section>
-      </div>
-
-      <aside className="alp-dashboard-side-column" aria-label="Calendar and focus">
-        <MiniCalendarPanel
-          monthLabel={monthLabel}
-          monthFirst={monthFirst}
-          monthLast={monthLast}
-          gridDays={gridDays}
-          selectedDate={selectedDate}
-          todayKey={todayKey}
-          entries={entries}
-          loading={calendarLoading}
-          onSelectDate={selectDate}
-          onMonthChange={(delta) => setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1))}
-          onToday={() => selectDate(todayKey)}
-        />
-        <FocusPanel data={data} candidates={tasks.filter((task) => task.status === 'open').slice(0, 30)} />
-        {flexibleHabits.length > 0 && <section className="alp-side-card alp-weekly-habits">
-          <div className="alp-side-card-heading"><h2>Flexible routines</h2><Link to="/habits">Manage</Link></div>
-          {flexibleHabits.slice(0, 3).map((habit) => {
-            const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey);
-            const progress = weeklyProgress(habit, data.habitLogs, weekStartDateKey(todayKey), data.habitSchedules, todayKey);
-            return <div className="alp-flexible-habit" key={habit.id}><span>{habit.name}</span><small>{progress.done}/{schedule?.type === 'weeklyTarget' ? schedule.weeklyTarget : 0} this week</small></div>;
-          })}
-        </section>}
-      </aside>
-    </div>
-
-    {activeWidgetConfigs.length > 0 && (
-      <section className="alp-extra-widgets" aria-label="Additional dashboard widgets">
-        <div className="alp-extra-widget-grid" ref={containerRef}>
-          {displayedWidgets.map((widget, index) => {
-            const cProps = cardProps(widget);
-            const dragHandle = editing ? (
-              <button
-                type="button"
-                className="widget-drag-handle"
-                aria-label={`Drag ${WIDGET_META[widget.type].title} to reorder`}
-                title="Drag to reorder"
-                {...dragHandleProps(widget.id)}
-              >
-                <GripVertical size={14} aria-hidden="true" />
-              </button>
-            ) : undefined;
-
-            return (
-              <article
-                key={widget.id}
-                id={`widget-${widget.type}`}
-                className={`${cProps.className}${isResizing && resizingId === widget.id ? ' is-resizing' : ''}`}
-                style={cProps.style}
-              >
-                <WidgetContent
-                  widget={widget}
-                  data={data}
-                  tasks={tasks}
-                  completedToday={taskProgress.completedScheduledToday.length}
-                  scheduledToday={taskProgress.scheduledToday.length}
-                  completedAnyToday={taskProgress.completedToday.length}
-                  overdueCount={taskProgress.overdue.length}
-                  undatedCount={taskProgress.withoutDueDate.length}
-                  noDatesCount={taskProgress.withoutAnyDates.length}
-                  doneHabits={scheduledHabitsDone}
-                  flexibleHabits={flexibleHabits}
-                  scheduledHabits={scheduledHabits}
-                  weeklyTasks={weeklyTasks}
-                  todayKey={todayKey}
-                  onQuickAdd={onQuickAdd}
-                  dragHandle={dragHandle}
+        return (
+          <article
+            key={widget.id}
+            id={`widget-${widget.type}`}
+            className={`${cProps.className}${isResizing && resizingId === widget.id ? ' is-resizing' : ''}`}
+            style={cProps.style}
+          >
+            {renderWidgetBody(widget, dragHandle)}
+            {editing && (
+              <>
+                <button
+                  type="button"
+                  className="widget-resize-handle resize-handle-horizontal"
+                  {...resizeHandleProps(widget.id, 'horizontal')}
                 />
-                {editing && (
-                  <>
-                    <button
-                      type="button"
-                      className="widget-resize-handle resize-handle-horizontal"
-                      {...resizeHandleProps(widget.id, 'horizontal')}
-                    />
-                    <button
-                      type="button"
-                      className="widget-resize-handle resize-handle-vertical"
-                      {...resizeHandleProps(widget.id, 'vertical')}
-                    />
-                    <button
-                      type="button"
-                      className="widget-resize-handle resize-handle-both"
-                      {...resizeHandleProps(widget.id, 'both')}
-                    />
-                    <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
-                    <button
-                      className="icon-button"
-                      aria-label={`Move ${WIDGET_META[widget.type].title} up`}
-                      disabled={index === 0}
-                      onClick={() => change((current) => moveAdditionalWidget(current, widget.id, -1))}
-                    >
-                      <ArrowUp size={15} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label={`Move ${WIDGET_META[widget.type].title} down`}
-                      disabled={index === displayedWidgets.length - 1}
-                      onClick={() => change((current) => moveAdditionalWidget(current, widget.id, 1))}
-                    >
-                      <ArrowDown size={15} />
-                    </button>
-                    <select
-                      aria-label={`Size of ${WIDGET_META[widget.type].title}`}
-                      value={widget.options?.customDimensions ? 'custom' : widget.size}
-                      onChange={(event) => {
-                        const nextSize = event.target.value as WidgetConfig['size'];
-                        if (nextSize === 'sm' || nextSize === 'md' || nextSize === 'lg') {
-                          cancelResize();
-                          change((current) => resizeWidget(current, widget.id, nextSize));
-                        }
-                      }}
-                    >
-                      {widget.options?.customDimensions && (
-                        <option value="custom">
-                          Custom ({widget.grid?.w ?? 6}×{widget.grid?.h ?? 5})
-                        </option>
-                      )}
-                      <option value="sm">Small</option>
-                      <option value="md">Medium</option>
-                      <option value="lg">Large</option>
-                    </select>
+                <button
+                  type="button"
+                  className="widget-resize-handle resize-handle-vertical"
+                  {...resizeHandleProps(widget.id, 'vertical')}
+                />
+                <button
+                  type="button"
+                  className="widget-resize-handle resize-handle-both"
+                  {...resizeHandleProps(widget.id, 'both')}
+                />
+                <div className="widget-controls" aria-label={`${WIDGET_META[widget.type]?.title ?? widget.type} controls`}>
+                  <button
+                    className="icon-button"
+                    aria-label={`Move ${WIDGET_META[widget.type]?.title ?? widget.type} up`}
+                    disabled={index === 0}
+                    onClick={() => change((current) => moveWidget(current, widget.id, -1))}
+                  >
+                    <ArrowUp size={15} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Move ${WIDGET_META[widget.type]?.title ?? widget.type} down`}
+                    disabled={index === displayedWidgets.length - 1}
+                    onClick={() => change((current) => moveWidget(current, widget.id, 1))}
+                  >
+                    <ArrowDown size={15} />
+                  </button>
+                  <select
+                    aria-label={`Size of ${WIDGET_META[widget.type]?.title ?? widget.type}`}
+                    value={widget.options?.customDimensions ? 'custom' : widget.size}
+                    onChange={(event) => {
+                      const nextSize = event.target.value as WidgetConfig['size'];
+                      if (nextSize === 'sm' || nextSize === 'md' || nextSize === 'lg') {
+                        cancelResize();
+                        change((current) => resizeWidget(current, widget.id, nextSize));
+                      }
+                    }}
+                  >
+                    {widget.options?.customDimensions && (
+                      <option value="custom">
+                        Custom ({widget.grid?.w ?? 6}×{widget.grid?.h ?? 5})
+                      </option>
+                    )}
+                    <option value="sm">Small</option>
+                    <option value="md">Medium</option>
+                    <option value="lg">Large</option>
+                  </select>
+                  {WIDGET_META[widget.type]?.removable !== false && (
                     <button
                       className="icon-button danger-hover"
-                      aria-label={`Remove ${WIDGET_META[widget.type].title}`}
+                      aria-label={`Remove ${WIDGET_META[widget.type]?.title ?? widget.type}`}
                       onClick={() => change((current) => removeWidget(current, widget.id))}
                     >
                       <X size={15} />
                     </button>
-                  </div>
-                </>
-              )}
-              </article>
-            );
-          })}
-          {isDragging && targetGrid && (
-            <div
-              className="widget-drop-ghost"
-              style={{
-                '--ghost-col': targetGrid.x + 1,
-                '--ghost-span-x': targetGrid.w,
-                '--ghost-row': targetGrid.y + 1,
-                '--ghost-span-y': targetGrid.h,
-              } as CSSProperties}
-              aria-hidden="true"
-            />
-          )}
+                  )}
+                </div>
+              </>
+            )}
+          </article>
+        );
+      })}
+
+      {isDragging && targetGrid && (
+        <div
+          className="widget-drop-ghost"
+          style={{
+            '--ghost-col': targetGrid.x + 1,
+            '--ghost-span-x': targetGrid.w,
+            '--ghost-row': targetGrid.y + 1,
+            '--ghost-span-y': targetGrid.h,
+          } as CSSProperties}
+          aria-hidden="true"
+        />
+      )}
+
+      {editing && vacantSlots.map((slot) => (
+        <div
+          key={`vacant-${slot.x}-${slot.y}`}
+          className="widget-insertion-target"
+          style={{
+            ['--slot-col' as string]: `${slot.x + 1}`,
+            ['--slot-w' as string]: `${slot.w}`,
+            ['--slot-row' as string]: `${slot.y + 1}`,
+            ['--slot-h' as string]: `${slot.h}`,
+          } as CSSProperties}
+        >
+          <button
+            type="button"
+            className="button secondary insertion-add-btn"
+            onClick={() => {
+              const avail = availableWidgets(data.widgets);
+              if (avail.length > 0) {
+                change((current) => addWidget(current, avail[0], { x: slot.x, y: slot.y, w: slot.w, h: slot.h }));
+              }
+            }}
+          >
+            <Plus size={14} /> Add widget here
+          </button>
         </div>
-      </section>
-    )}
+      ))}
+    </div>
 
     <details className="alp-additional-widgets" open={editing} onToggle={(event) => setEditing((event.currentTarget as HTMLDetailsElement).open)}>
       <summary><span><Grip size={15} /> Additional dashboard widgets</span><span>{editing ? 'Close customization' : 'Optional information panels'}</span></summary>
       <div className="alp-widget-editor">
-        <div className="editor-title"><div><h2>Personalize your workspace</h2><p>Your {PRESET_LABELS[data.preferences.preset]} layout remains saved separately.</p></div>
-          <button className="button secondary" onPointerDown={() => cancelResize()} onClick={(event) => { event.preventDefault(); cancelResize(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
+        <div className="editor-title">
+          <div><h2>Personalize your workspace</h2><p>Your {PRESET_LABELS[data.preferences.preset]} layout remains saved separately.</p></div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setIsLibraryOpen(true)}
+            >
+              <FileText size={14} /> Notes library ({data.notes.length})
+            </button>
+            <button className="button secondary" onPointerDown={() => cancelResize()} onClick={(event) => { event.preventDefault(); cancelResize(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
+          </div>
         </div>
         <div className="widget-library" aria-label="Dashboard library">
-          {availableWidgets(data.widgets).filter((type) => !HIDDEN_CORE_WIDGETS.has(type)).map((type) => <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}><Plus size={15} /><span><b>{WIDGET_META[type].title}</b><small>{WIDGET_META[type].description}</small></span></button>)}
-          {availableWidgets(data.widgets).filter((type) => !HIDDEN_CORE_WIDGETS.has(type)).length === 0 && <p className="muted-copy">All optional widgets are already in your layout.</p>}
+          <button
+            type="button"
+            className="library-item"
+            onClick={async () => {
+              try {
+                const newNote = await data.createNote({ type: 'quickNote', title: '', content: '' });
+                void change((current) => addWidget(current, 'quickNote', { options: { noteId: newNote.id } }));
+              } catch (e) {
+                data.showError(e instanceof Error ? e.message : 'Could not add note');
+              }
+            }}
+          >
+            <Plus size={15} />
+            <span>
+              <b>Quick Note</b>
+              <small>Plain text scratchpad</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="library-item"
+            onClick={async () => {
+              try {
+                const newNote = await data.createNote({ type: 'stickyNote', title: '', content: '', color: 'yellow' });
+                void change((current) => addWidget(current, 'stickyNote', { options: { noteId: newNote.id } }));
+              } catch (e) {
+                data.showError(e instanceof Error ? e.message : 'Could not add sticky note');
+              }
+            }}
+          >
+            <Plus size={15} />
+            <span>
+              <b>Sticky Note</b>
+              <small>Color-coded memo note</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="library-item"
+            onClick={async () => {
+              try {
+                const newNote = await data.createNote({ type: 'checklist', title: '' });
+                void change((current) => addWidget(current, 'checklist', { options: { noteId: newNote.id } }));
+              } catch (e) {
+                data.showError(e instanceof Error ? e.message : 'Could not add checklist');
+              }
+            }}
+          >
+            <Plus size={15} />
+            <span>
+              <b>Checklist</b>
+              <small>Independent scratchpad checklist</small>
+            </span>
+          </button>
+          {availableWidgets(data.widgets).map((type) => (
+            <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}>
+              <Plus size={15} />
+              <span>
+                <b>{WIDGET_META[type].title}</b>
+                <small>{WIDGET_META[type].description}</small>
+              </span>
+            </button>
+          ))}
+          {availableWidgets(data.widgets).length === 0 && (
+            <p className="muted-copy">All optional system widgets are in your layout.</p>
+          )}
         </div>
         <div className="editor-bottom">
           <div className="personal-layouts">
-            {data.customLayouts.length > 0 && <select aria-label="Load personal layout" defaultValue="" onChange={(event) => { if (event.target.value) { cancelResize(); void loadCustom(event.target.value); } }}><option value="">Load saved layout…</option>{data.customLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select>}
-            {savingLayout ? <form className="save-layout-form" onSubmit={(event) => { event.preventDefault(); void saveCustom(); }}><input aria-label="Personal layout name" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Layout name" required /><button type="submit" className="text-button">Save</button></form> : <button className="text-button" onClick={() => setSavingLayout(true)}>Save as personal layout</button>}
+            {data.customLayouts.length > 0 && (
+              <select aria-label="Load personal layout" defaultValue="" onChange={(event) => { if (event.target.value) { cancelResize(); void loadCustom(event.target.value); } }}>
+                <option value="">Load saved layout…</option>
+                {data.customLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}
+              </select>
+            )}
+            {savingLayout ? (
+              <form className="save-layout-form" onSubmit={(event) => { event.preventDefault(); void saveCustom(); }}>
+                <input aria-label="Personal layout name" value={layoutName} onChange={(event) => setLayoutName(event.target.value)} placeholder="Layout name" required />
+                <button type="submit" className="text-button">Save</button>
+              </form>
+            ) : (
+              <button className="text-button" onClick={() => setSavingLayout(true)}>Save as personal layout</button>
+            )}
           </div>
         </div>
       </div>
     </details>
-  </section>;
-}
 
-function moveAdditionalWidget(widgets: WidgetConfig[], id: string, direction: -1 | 1): WidgetConfig[] {
-  const core = widgets.filter((widget) => HIDDEN_CORE_WIDGETS.has(widget.type));
-  const additional = widgets.filter((widget) => !HIDDEN_CORE_WIDGETS.has(widget.type));
-  return [...core, ...moveWidget(additional, id, direction)];
+    <NotesLibraryModal
+      isOpen={isLibraryOpen}
+      onClose={() => setIsLibraryOpen(false)}
+      notes={data.notes}
+      currentWidgets={data.widgets}
+      onAttachNote={async (note) => {
+        setIsLibraryOpen(false);
+        void change((current) => addWidget(current, note.type, { options: { noteId: note.id } }));
+      }}
+      onDeleteNote={async (id) => {
+        await data.deleteNote(id);
+      }}
+      onCreateNote={async (type) => {
+        setIsLibraryOpen(false);
+        const defaultColor = type === 'stickyNote' ? 'yellow' : 'neutral';
+        const newNote = await data.createNote({ type, title: '', content: '', color: defaultColor });
+        void change((current) => addWidget(current, type, { options: { noteId: newNote.id } }));
+      }}
+    />
+  </section>;
 }
 
 function priorityRank(priority: Task['priority']): number { return priority === 'high' ? 0 : priority === 'medium' ? 1 : 2; }
@@ -502,17 +948,24 @@ function UpNext({ entries, selectedDate }: { entries: CalendarEntry[]; selectedD
   })}</div>;
 }
 
-function MiniCalendarPanel({ monthLabel, monthFirst, monthLast, gridDays, selectedDate, todayKey, entries, loading, onSelectDate, onMonthChange, onToday }: {
+function MiniCalendarPanel({ monthLabel, monthFirst, monthLast, gridDays, selectedDate, todayKey, entries, loading, onSelectDate, onMonthChange, onToday, dragHandle }: {
   monthLabel: string; monthFirst: string; monthLast: string; gridDays: string[]; selectedDate: string; todayKey: string;
   entries: CalendarEntry[]; loading: boolean; onSelectDate(date: string): void; onMonthChange(delta: number): void; onToday(): void;
+  dragHandle?: ReactNode;
 }) {
   const monthEntries = entries.filter((entry) => entry.endDate >= monthFirst && entry.startDate <= monthLast);
   const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return <section className="alp-side-card alp-mini-calendar" aria-label="Calendar">
-    <div className="alp-calendar-heading"><div><h2>{monthLabel}</h2><small>{loading ? 'Updating activities…' : 'Your month at a glance'}</small></div><div className="alp-calendar-controls">
-      <button className="icon-button" aria-label="Previous month" onClick={() => onMonthChange(-1)}><ChevronLeft size={17}/></button>
-      <button className="icon-button" aria-label="Next month" onClick={() => onMonthChange(1)}><ChevronRight size={17}/></button>
-    </div></div>
+    <div className="alp-calendar-heading">
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {dragHandle}
+        <div><h2>{monthLabel}</h2><small>{loading ? 'Updating activities…' : 'Your month at a glance'}</small></div>
+      </div>
+      <div className="alp-calendar-controls">
+        <button className="icon-button" aria-label="Previous month" onClick={() => onMonthChange(-1)}><ChevronLeft size={17}/></button>
+        <button className="icon-button" aria-label="Next month" onClick={() => onMonthChange(1)}><ChevronRight size={17}/></button>
+      </div>
+    </div>
     <div className="alp-mini-calendar-grid" role="grid" aria-label={monthLabel}>
       {weekdayNames.map((day, index) => <span className="alp-weekday" role="columnheader" key={`${day}-${index}`}>{day}</span>)}
       {gridDays.map((date) => {
@@ -530,7 +983,7 @@ function MiniCalendarPanel({ monthLabel, monthFirst, monthLast, gridDays, select
   </section>;
 }
 
-function FocusPanel({ data, candidates }: { data: AppData; candidates: Task[] }) {
+function FocusPanel({ data, candidates, dragHandle }: { data: AppData; candidates: Task[]; dragHandle?: ReactNode }) {
   const [tick, setTick] = useState(Date.now());
   const [duration, setDuration] = useState(25);
   const [linkedTaskId, setLinkedTaskId] = useState('');
@@ -551,7 +1004,7 @@ function FocusPanel({ data, candidates }: { data: AppData; candidates: Task[] })
     catch (error) { data.showError(error instanceof Error ? error.message : failure); }
   };
   return <section className="alp-focus-card" aria-label="Focus timer">
-    <div className="alp-focus-heading"><div><h2>Focus timer</h2><p>{active ? active.status === 'paused' ? 'Session paused' : 'You are in a focus session' : 'Make space for focused work'}</p></div><Clock3 size={19}/></div>
+    <div className="alp-focus-heading"><div><h2>Focus timer</h2><p>{active ? active.status === 'paused' ? 'Session paused' : 'You are in a focus session' : 'Make space for focused work'}</p></div>{dragHandle}<Clock3 size={19}/></div>
     {active && <p className="alp-focus-linked">{active.linkedTaskId ? candidates.find((task) => task.id === active.linkedTaskId)?.title ?? 'Linked task' : 'Unlinked session'}</p>}
     <div className="alp-focus-clock" aria-live="off">{pad2(minutes)}:{pad2(seconds)}</div>
     {!active && <div className="alp-focus-setup"><label><span>Duration</span><select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={15}>15 min</option><option value={25}>25 min</option><option value={45}>45 min</option><option value={60}>60 min</option><option value={90}>90 min</option></select></label>

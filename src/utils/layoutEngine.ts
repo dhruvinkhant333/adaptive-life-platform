@@ -170,14 +170,16 @@ export function resolveCollisions(
 /**
  * Applies vertical gravity compaction, pulling widgets upward toward y = 0
  * as far as possible without causing collisions or altering horizontal positions.
+ * When preserveWhitespace or pinnedId is active, widgets with intentional positions retain their Y.
  */
 export function compactLayout(
   widgets: WidgetConfig[],
-  options?: { pinnedId?: string; totalColumns?: number },
+  options?: { pinnedId?: string; totalColumns?: number; preserveWhitespace?: boolean },
 ): WidgetConfig[] {
   if (widgets.length === 0) return [];
 
   const totalCols = options?.totalColumns ?? GRID_COLUMNS;
+  const preserveWhitespace = options?.preserveWhitespace ?? false;
   const working: WidgetConfig[] = widgets.map((w) => ({
     ...w,
     grid: w.grid ? clampPosition(w.grid, getWidgetBounds(w), totalCols) : sizeToDefaultGrid(w, totalCols),
@@ -189,6 +191,7 @@ export function compactLayout(
 
   for (const widget of sorted) {
     const isPinned = options?.pinnedId === widget.id;
+    const hasCustomPosition = Boolean(widget.options?.customPosition);
 
     // A widget cannot jump above any obstacle in the columns it spans
     const columnObstacles = compactedPlaced.filter(
@@ -198,9 +201,11 @@ export function compactLayout(
       ? Math.max(...columnObstacles.map((o) => o.grid!.y + o.grid!.h))
       : 0;
 
-    // When pinned, retain the intended Y coordinate unless it collides with an obstacle above.
-    // Collision safety strictly takes priority over preserving an impossible overlapping position.
-    let targetY = isPinned ? Math.max(widget.grid!.y, minTargetY) : minTargetY;
+    // When pinned, or when preserving intentional whitespace on a placed card,
+    // retain the intended Y coordinate unless it collides with an obstacle above.
+    let targetY = isPinned || (preserveWhitespace && (hasCustomPosition || widget.grid!.y > 0))
+      ? Math.max(widget.grid!.y, minTargetY)
+      : minTargetY;
 
     while (targetY < widget.grid!.y) {
       const candidate: WidgetGrid = { ...widget.grid!, y: targetY };
@@ -223,13 +228,51 @@ export function compactLayout(
   return widgets.map((orig) => map.get(orig.id)!);
 }
 
+export interface VacantGridSlot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Finds up to maxSlots contiguous vacant rectangular regions of size minW x minH
+ * within the active vertical extent of the layout to provide useful insertion targets in Edit mode.
+ */
+export function findVacantGridSlots(
+  widgets: WidgetConfig[],
+  totalColumns: number = GRID_COLUMNS,
+  minW: number = 4,
+  minH: number = 3,
+  maxSlots: number = 2,
+): VacantGridSlot[] {
+  const positioned = widgets.filter((w): w is WidgetConfig & { grid: WidgetGrid } => Boolean(w.grid));
+  if (positioned.length === 0) return [{ x: 0, y: 0, w: totalColumns, h: minH }];
+
+  const maxY = Math.max(...positioned.map((w) => w.grid.y + w.grid.h));
+  const occupiedGrids = positioned.map((w) => w.grid);
+  const slots: VacantGridSlot[] = [];
+
+  for (let y = 0; y <= maxY && slots.length < maxSlots; y += minH) {
+    for (let x = 0; x <= totalColumns - minW && slots.length < maxSlots; x += minW) {
+      const candidate: WidgetGrid = { x, y, w: minW, h: minH };
+      const collides = occupiedGrids.some((occ) => widgetsOverlap(candidate, occ));
+      if (!collides) {
+        slots.push(candidate);
+      }
+    }
+  }
+
+  return slots;
+}
+
 /**
  * Normalizes and returns the canonical layout for persistence.
  * Canonical layouts preserve standard widget dimensions (e.g. medium widgets stay w: 6).
  * This canonical representation is what should be saved to IndexedDB persistence.
  */
 export function deriveCanonicalLayout(widgets: WidgetConfig[]): WidgetConfig[] {
-  return normalizeLayoutWidgets(widgets, { expandOrphans: false, totalColumns: GRID_COLUMNS });
+  return normalizeLayoutWidgets(widgets, { expandOrphans: false, totalColumns: GRID_COLUMNS, preserveWhitespace: true });
 }
 
 /**
@@ -297,12 +340,13 @@ export function expandOrphanWidgets(widgets: WidgetConfig[]): WidgetConfig[] {
  */
 export function normalizeLayoutWidgets(
   widgets: WidgetConfig[],
-  options?: { expandOrphans?: boolean; totalColumns?: number },
+  options?: { expandOrphans?: boolean; totalColumns?: number; preserveWhitespace?: boolean },
 ): WidgetConfig[] {
   if (widgets.length === 0) return [];
 
   const totalCols = options?.totalColumns ?? GRID_COLUMNS;
   const expandOrphans = options?.expandOrphans ?? false;
+  const preserveWhitespace = options?.preserveWhitespace ?? false;
 
   // Separate positioned vs unpositioned (legacy) widgets
   const occupiedGrids: WidgetGrid[] = [];
@@ -366,7 +410,7 @@ export function normalizeLayoutWidgets(
   }
 
   // 6. Final vertical compaction to eliminate empty row gaps
-  return compactLayout(assembled, { totalColumns: totalCols });
+  return compactLayout(assembled, { totalColumns: totalCols, preserveWhitespace });
 }
 
 /**

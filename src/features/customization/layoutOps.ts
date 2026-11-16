@@ -1,4 +1,4 @@
-import type { WidgetConfig, WidgetType } from '../../data/schemas';
+import type { WidgetConfig, WidgetGrid, WidgetType } from '../../data/schemas';
 import { WIDGET_META } from '../../data/widgets';
 import {
   clampPosition,
@@ -10,8 +10,59 @@ import {
   SIZE_GRID_DIMENSIONS,
 } from '../../utils/layoutEngine';
 
-export const addWidget = (ws: WidgetConfig[], type: WidgetType): WidgetConfig[] =>
-  ws.some((x) => x.type === type) ? ws : [...ws, { id: type, type, size: WIDGET_META[type].defaultSize, options: {} }];
+export interface AddWidgetOptions {
+  grid?: WidgetGrid;
+  options?: Record<string, string | number | boolean>;
+  id?: string;
+}
+
+export const addWidget = (
+  ws: WidgetConfig[],
+  type: WidgetType,
+  gridOrOptions?: WidgetGrid | AddWidgetOptions,
+  maybeOptions?: Record<string, string | number | boolean>,
+): WidgetConfig[] => {
+  const meta = WIDGET_META[type];
+  const allowMultiple = meta?.allowMultiple ?? false;
+
+  let grid: WidgetGrid | undefined;
+  let options: Record<string, string | number | boolean> = {};
+  let customId: string | undefined;
+
+  if (gridOrOptions) {
+    if ('x' in gridOrOptions && 'y' in gridOrOptions) {
+      grid = gridOrOptions as WidgetGrid;
+      options = maybeOptions || {};
+    } else {
+      const opts = gridOrOptions as AddWidgetOptions;
+      grid = opts.grid;
+      options = opts.options || {};
+      customId = opts.id;
+    }
+  }
+
+  if (!allowMultiple) {
+    if (ws.some((x) => x.type === type)) return ws;
+  } else {
+    if (options.noteId && ws.some((x) => x.options?.noteId === options.noteId)) {
+      return ws;
+    }
+  }
+
+  const id = customId || (allowMultiple ? `w_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` : type);
+  const size = meta?.defaultSize ?? 'md';
+
+  return [
+    ...ws,
+    {
+      id,
+      type,
+      size,
+      ...(grid ? { grid } : {}),
+      options,
+    },
+  ];
+};
 
 export const removeWidget = (ws: WidgetConfig[], id: string): WidgetConfig[] => ws.filter((x) => x.id !== id);
 
@@ -41,7 +92,7 @@ export function moveWidget(ws: WidgetConfig[], id: string, delta: -1 | 1): Widge
   next[j] = itemI;
 
   const resolved = resolveCollisions(next, itemI.id, GRID_COLUMNS);
-  return compactLayout(resolved, { totalColumns: GRID_COLUMNS });
+  return compactLayout(resolved, { totalColumns: GRID_COLUMNS, preserveWhitespace: true });
 }
 
 export function resizeWidget(ws: WidgetConfig[], id: string, size: WidgetConfig['size']): WidgetConfig[] {
@@ -76,7 +127,7 @@ export function resizeWidget(ws: WidgetConfig[], id: string, size: WidgetConfig[
   const target = updated.find((w) => w.id === id);
   if (target?.grid) {
     const resolved = resolveCollisions(updated, id, GRID_COLUMNS);
-    return compactLayout(resolved, { pinnedId: id, totalColumns: GRID_COLUMNS });
+    return compactLayout(resolved, { pinnedId: id, totalColumns: GRID_COLUMNS, preserveWhitespace: true });
   }
 
   return updated;
@@ -86,6 +137,12 @@ export const setWidgetOption = (ws: WidgetConfig[], id: string, key: string, val
   ws.map((x) => (x.id === id ? { ...x, options: { ...x.options, [key]: value } } : x));
 
 export const availableWidgets = (ws: WidgetConfig[]): WidgetType[] => {
-  const unavailable = new Set<WidgetType>(['schedule', 'academic', 'stats', 'xp', 'quests', 'priorities']);
-  return (Object.keys(WIDGET_META) as WidgetType[]).filter((t) => !unavailable.has(t) && !ws.some((x) => x.type === t));
+  return (Object.keys(WIDGET_META) as WidgetType[]).filter(
+    (t) => {
+      const meta = WIDGET_META[t];
+      if (!meta?.isFunctional) return false;
+      if (meta.allowMultiple) return false;
+      return !ws.some((x) => x.type === t);
+    },
+  );
 };

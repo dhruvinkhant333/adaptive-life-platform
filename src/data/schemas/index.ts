@@ -341,6 +341,8 @@ export const PreferencesSchema = z.object({
 export const WidgetTypeSchema = z.enum([
   'welcome', 'priorities', 'schedule', 'habits', 'focus', 'academic', 'weekly', 'stats', 'xp', 'quests',
   'projectOverview', 'habitConsistency',
+  'dailyPlan', 'calendarCompact', 'upNext',
+  'quickNote', 'stickyNote', 'checklist',
 ]);
 export const WidgetGridSchema = z.object({
   x: z.number().int().min(0).max(11),
@@ -364,6 +366,7 @@ export const LayoutSchema = z.object({
   name: z.string(),
   presetKey: PresetKeySchema.nullable(),
   widgets: z.array(WidgetConfigSchema),
+  version: z.number().int().min(1).optional(),
   updatedAt: z.number(),
 });
 
@@ -396,3 +399,142 @@ export type WidgetType = z.infer<typeof WidgetTypeSchema>;
 export type WidgetGrid = z.infer<typeof WidgetGridSchema>;
 export type WidgetConfig = z.infer<typeof WidgetConfigSchema>;
 export type Layout = z.infer<typeof LayoutSchema>;
+
+// Notes Domain Schemas
+export const NoteTypeSchema = z.enum(['quickNote', 'stickyNote', 'checklist']);
+export type NoteType = z.infer<typeof NoteTypeSchema>;
+
+export const StickyColorSchema = z.enum([
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'neutral',
+]);
+export type StickyColor = z.infer<typeof StickyColorSchema>;
+
+export const ChecklistItemSchema = z.object({
+  id: z.string().trim().min(1, 'Item ID cannot be empty'),
+  text: z.string().trim().min(1, 'Item text cannot be empty').max(500, 'Item text cannot exceed 500 characters'),
+  done: z.boolean().default(false),
+  position: z.number().int().min(0),
+  createdAt: z.number().int(),
+  completedAt: z.number().int().nullable().default(null),
+});
+export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
+
+export const ChecklistItemInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
+  text: z.string().trim().min(1).max(500),
+  done: z.boolean().optional().default(false),
+});
+export type ChecklistItemInput = z.input<typeof ChecklistItemInputSchema>;
+
+const BaseNoteFields = {
+  id: z.string().trim().min(1, 'Note ID is required'),
+  title: z.string().trim().max(200, 'Title cannot exceed 200 characters').default(''),
+  pinned: z.boolean().default(false),
+  projectId: z.string().trim().min(1).nullable().default(null),
+  taskId: z.string().trim().min(1).nullable().default(null),
+  subjectId: z.string().trim().min(1).nullable().default(null),
+  createdAt: z.number().int().nonnegative(),
+  updatedAt: z.number().int().nonnegative(),
+};
+
+export const QuickNoteRecordSchema = z.object({
+  ...BaseNoteFields,
+  type: z.literal('quickNote'),
+  content: z.string().max(20000, 'quickNote content cannot exceed 20,000 characters').default(''),
+  color: z.literal('neutral').default('neutral'),
+  items: z.array(ChecklistItemSchema).max(0, 'quickNote cannot contain checklist items').default([]),
+});
+
+export const StickyNoteRecordSchema = z.object({
+  ...BaseNoteFields,
+  type: z.literal('stickyNote'),
+  content: z.string().max(2000, 'stickyNote content cannot exceed 2,000 characters').default(''),
+  color: StickyColorSchema.default('yellow'),
+  items: z.array(ChecklistItemSchema).max(0, 'stickyNote cannot contain checklist items').default([]),
+});
+
+export const ChecklistRecordSchema = z.object({
+  ...BaseNoteFields,
+  type: z.literal('checklist'),
+  content: z.literal('', { message: 'checklist content must be empty' }).default(''),
+  color: z.literal('neutral').default('neutral'),
+  items: z.array(ChecklistItemSchema).max(100, 'checklist cannot exceed 100 items').default([]),
+});
+
+export const NoteRecordSchema = z.discriminatedUnion('type', [
+  QuickNoteRecordSchema,
+  StickyNoteRecordSchema,
+  ChecklistRecordSchema,
+]).refine((note) => note.updatedAt >= note.createdAt, {
+  message: 'updatedAt cannot be earlier than createdAt',
+  path: ['updatedAt'],
+}).refine((note) => {
+  if (note.type !== 'checklist') return true;
+  const ids = note.items.map((i) => i.id);
+  return new Set(ids).size === ids.length;
+}, {
+  message: 'Checklist item IDs must be unique within a note',
+  path: ['items'],
+});
+
+export type NoteRecord = z.infer<typeof NoteRecordSchema>;
+export type QuickNoteRecord = z.infer<typeof QuickNoteRecordSchema>;
+export type StickyNoteRecord = z.infer<typeof StickyNoteRecordSchema>;
+export type ChecklistRecord = z.infer<typeof ChecklistRecordSchema>;
+
+export const QuickNoteCreateInputSchema = z.object({
+  id: z.string().optional(),
+  type: z.literal('quickNote'),
+  title: z.string().trim().max(200).optional(),
+  content: z.string().max(20000).optional(),
+  pinned: z.boolean().optional(),
+  projectId: z.string().trim().min(1).nullable().optional(),
+  taskId: z.string().trim().min(1).nullable().optional(),
+  subjectId: z.string().trim().min(1).nullable().optional(),
+});
+
+export const StickyNoteCreateInputSchema = z.object({
+  id: z.string().optional(),
+  type: z.literal('stickyNote'),
+  title: z.string().trim().max(200).optional(),
+  content: z.string().max(2000).optional(),
+  color: StickyColorSchema.optional(),
+  pinned: z.boolean().optional(),
+  projectId: z.string().trim().min(1).nullable().optional(),
+  taskId: z.string().trim().min(1).nullable().optional(),
+  subjectId: z.string().trim().min(1).nullable().optional(),
+});
+
+export const ChecklistCreateInputSchema = z.object({
+  id: z.string().optional(),
+  type: z.literal('checklist'),
+  title: z.string().trim().max(200).optional(),
+  items: z.array(ChecklistItemInputSchema).max(100).optional(),
+  pinned: z.boolean().optional(),
+  projectId: z.string().trim().min(1).nullable().optional(),
+  taskId: z.string().trim().min(1).nullable().optional(),
+  subjectId: z.string().trim().min(1).nullable().optional(),
+});
+
+export const NoteCreateInputSchema = z.discriminatedUnion('type', [
+  QuickNoteCreateInputSchema,
+  StickyNoteCreateInputSchema,
+  ChecklistCreateInputSchema,
+]);
+export type NoteCreateInput = z.input<typeof NoteCreateInputSchema>;
+
+export const NoteUpdateInputSchema = z.object({
+  title: z.string().trim().max(200).optional(),
+  content: z.string().max(20000).optional(),
+  color: StickyColorSchema.optional(),
+  pinned: z.boolean().optional(),
+  projectId: z.string().trim().min(1).nullable().optional(),
+  taskId: z.string().trim().min(1).nullable().optional(),
+  subjectId: z.string().trim().min(1).nullable().optional(),
+});
+export type NoteUpdateInput = z.input<typeof NoteUpdateInputSchema>;

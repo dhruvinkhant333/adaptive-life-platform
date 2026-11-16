@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { DateKeySchema, HabitSchema, type FocusSession, type Habit, type HabitLog, type HabitSchedule, type Layout, type PersonalEvent, type Preferences, type Project, type Routine, type RoutineItem, type Task } from './schemas';
+import { DateKeySchema, HabitSchema, type FocusSession, type Habit, type HabitLog, type HabitSchedule, type Layout, type NoteRecord, type PersonalEvent, type Preferences, type Project, type Routine, type RoutineItem, type Task } from './schemas';
 import { toDateKey } from '../utils/dates';
 import { legacyHabitSchedule } from '../utils/habitSchedules';
 
@@ -20,6 +20,7 @@ export class AppDB extends Dexie {
   routines!: Table<Routine, string>;
   routineItems!: Table<RoutineItem, string>;
   personalEvents!: Table<PersonalEvent, string>;
+  notes!: Table<NoteRecord, string>;
 
   constructor(name = 'adaptive-life') {
     super(name);
@@ -132,6 +133,20 @@ export class AppDB extends Dexie {
       routines: 'id, archived, orderingMode, createdAt, updatedAt',
       routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
       personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+    });
+    this.version(8).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+      notes: 'id, type, pinned, color, createdAt, updatedAt, [type+updatedAt], [type+pinned]',
     });
   }
 }

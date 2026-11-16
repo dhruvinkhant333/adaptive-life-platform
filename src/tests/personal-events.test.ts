@@ -250,7 +250,7 @@ describe('personal event backup v7', () => {
     const day = await source.personalEvents.create(allDayEvent());
     const timed = await source.personalEvents.create(timedEvent());
     const backup = await source.backup.exportData();
-    expect(backup.version).toBe(7);
+    expect(backup.version).toBe(8);
     expect(backup.data.personalEvents).toEqual(expect.arrayContaining([day, timed]));
 
     const target = fresh();

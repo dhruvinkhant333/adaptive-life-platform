@@ -4,7 +4,9 @@ import {
   HabitSchema, HabitUpdateSchema, LayoutSchema, PreferencesSchema, ProjectInputSchema, ProjectSchema,
   PersonalEventInputSchema, PersonalEventSchema, PersonalEventUpdateSchema, ProjectUpdateSchema,
   RoutineInputSchema, RoutineItemSchema, RoutineSchema, RoutineUpdateSchema, TaskInputSchema,
-  TaskSchema, type HabitSchedule, type HabitScheduleRule, type PersonalEvent, type Preferences, type Project, type Task,
+  TaskSchema, NoteRecordSchema, NoteCreateInputSchema, NoteUpdateInputSchema,
+  type HabitSchedule, type HabitScheduleRule, type PersonalEvent, type Preferences, type Project, type Task,
+  type ChecklistItem, type Layout,
 } from '../schemas';
 import {
   BACKUP_FORMAT, BACKUP_VERSION, BackupFileSchema, BackupDataSchema, BackupImportFileSchema,
@@ -14,6 +16,7 @@ import { newId } from '../../utils/id';
 import { addDays, toDateKey } from '../../utils/dates';
 import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, legacyHabitSchedule, validateHabitScheduleHistory } from '../../utils/habitSchedules';
 import { personalEventOccursWithin } from '../../utils/personalEvents';
+import { deriveCanonicalLayout } from '../../utils/layoutEngine';
 import type { Repositories } from './types';
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -125,31 +128,32 @@ export function createRepositories(db: AppDB): Repositories {
     routines: await db.routines.toArray(),
     routineItems: await db.routineItems.toArray(),
     personalEvents: await db.personalEvents.toArray(),
+    notes: await db.notes.toArray(),
   });
   const createImportPlan = async (data: BackupData): Promise<{ report: ImportReport; rows: BackupData }> => {
-    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts, existingPersonalEvents] = await Promise.all([
+    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts, existingPersonalEvents, existingNotes] = await Promise.all([
       db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.habitSchedules.toArray(),
       db.routines.toArray(), db.routineItems.toArray(), db.focusSessions.toArray(), db.preferences.toArray(), db.layouts.toArray(),
-      db.personalEvents.toArray(),
+      db.personalEvents.toArray(), db.notes.toArray(),
     ]);
     const idSet = (records: readonly { id: string }[]) => new Set(records.map((record) => record.id));
     const existing = {
       tasks: idSet(existingTasks), projects: idSet(existingProjects), habits: idSet(existingHabits), habitLogs: idSet(existingLogs),
       habitSchedules: idSet(existingSchedules), routines: idSet(existingRoutines), routineItems: idSet(existingRoutineItems),
       focusSessions: idSet(existingFocus), preferences: idSet(existingPreferences), layouts: idSet(existingLayouts),
-      personalEvents: idSet(existingPersonalEvents),
+      personalEvents: idSet(existingPersonalEvents), notes: idSet(existingNotes),
     };
     const seen: Record<keyof BackupData, Set<string>> = {
       tasks: new Set(), projects: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
       habitSchedules: new Set(), routines: new Set(), routineItems: new Set(), preferences: new Set(), layouts: new Set(),
-      personalEvents: new Set(),
+      personalEvents: new Set(), notes: new Set(),
     };
     const added = zeroCounts(), skippedDuplicates = zeroCounts(), skippedReferences = zeroCounts();
     const skippedConflicts = zeroCounts();
     const rows: BackupData = {
       tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [],
       habitSchedules: [], routines: [], routineItems: [],
-      personalEvents: [],
+      personalEvents: [], notes: [],
     };
     const importRows = <K extends keyof BackupData>(key: K, referencesExist: (row: BackupData[K][number]) => boolean = () => true) => {
       for (const row of data[key]) {
@@ -256,6 +260,7 @@ export function createRepositories(db: AppDB): Repositories {
     importRows('preferences');
     importRows('layouts');
     importRows('personalEvents');
+    importRows('notes');
     return { report: { added, skippedDuplicates, skippedReferences, skippedConflicts }, rows };
   };
 
@@ -663,6 +668,274 @@ export function createRepositories(db: AppDB): Repositories {
       remove: (id) => db.layouts.delete(id),
       listCustom: async () => (await db.layouts.toArray()).map((r) => LayoutSchema.parse(r)).filter((l) => l.presetKey === null),
     },
+    notes: {
+      get: async (id) => {
+        const row = await db.notes.get(id);
+        return row ? NoteRecordSchema.parse(row) : undefined;
+      },
+      list: async (filter) => {
+        let rows = await db.notes.toArray();
+        if (filter?.type) {
+          rows = rows.filter((r) => r.type === filter.type);
+        }
+        if (filter?.pinned !== undefined) {
+          rows = rows.filter((r) => r.pinned === filter.pinned);
+        }
+        return rows.map((r) => NoteRecordSchema.parse(r)).sort((a, b) => b.updatedAt - a.updatedAt);
+      },
+      create: async (input) => {
+        const validated = NoteCreateInputSchema.parse(input);
+        const id = validated.id ?? `note_${newId()}`;
+        const existing = await db.notes.get(id);
+        if (existing) throw new Error(`Note with ID already exists: ${id}`);
+        const now = Date.now();
+
+        let candidate: unknown;
+        if (validated.type === 'quickNote') {
+          candidate = {
+            id,
+            type: 'quickNote',
+            title: validated.title ?? '',
+            content: validated.content ?? '',
+            color: 'neutral',
+            items: [],
+            pinned: validated.pinned ?? false,
+            projectId: validated.projectId ?? null,
+            taskId: validated.taskId ?? null,
+            subjectId: validated.subjectId ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+        } else if (validated.type === 'stickyNote') {
+          candidate = {
+            id,
+            type: 'stickyNote',
+            title: validated.title ?? '',
+            content: validated.content ?? '',
+            color: validated.color ?? 'yellow',
+            items: [],
+            pinned: validated.pinned ?? false,
+            projectId: validated.projectId ?? null,
+            taskId: validated.taskId ?? null,
+            subjectId: validated.subjectId ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+        } else {
+          candidate = {
+            id,
+            type: 'checklist',
+            title: validated.title ?? '',
+            content: '',
+            color: 'neutral',
+            items: (validated.items ?? []).map((it, idx) => ({
+              id: it.id ?? newId(),
+              text: it.text.trim(),
+              done: it.done ?? false,
+              position: idx,
+              createdAt: now,
+              completedAt: it.done ? now : null,
+            })),
+            pinned: validated.pinned ?? false,
+            projectId: validated.projectId ?? null,
+            taskId: validated.taskId ?? null,
+            subjectId: validated.subjectId ?? null,
+            createdAt: now,
+            updatedAt: now,
+          };
+        }
+        const record = NoteRecordSchema.parse(candidate);
+        await db.notes.add(record);
+        return record;
+      },
+      update: async (id, patch) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(id);
+        if (!raw) throw new Error(`Note not found: ${id}`);
+        const current = NoteRecordSchema.parse(raw);
+        const validatedPatch = NoteUpdateInputSchema.parse(patch);
+
+        const candidate = {
+          ...current,
+          ...validatedPatch,
+          updatedAt: Math.max(Date.now(), current.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+      delete: async (id) => db.transaction('rw', [db.notes, db.layouts], async () => {
+        const raw = await db.notes.get(id);
+        if (!raw) return;
+
+        await db.notes.delete(id);
+        const allLayouts = await db.layouts.toArray();
+        const modified: Layout[] = [];
+
+        for (const layout of allLayouts) {
+          const hasRef = layout.widgets.some((w) => w.options?.noteId === id);
+          if (hasRef) {
+            const cleaned = layout.widgets.filter((w) => w.options?.noteId !== id);
+            modified.push({
+              ...layout,
+              widgets: deriveCanonicalLayout(cleaned),
+              version: 2,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+        if (modified.length > 0) {
+          await db.layouts.bulkPut(modified);
+        }
+      }),
+      listOrphaned: async () => db.transaction('r', [db.layouts, db.notes], async () => {
+        const [allLayouts, allNotes] = await Promise.all([
+          db.layouts.toArray(),
+          db.notes.toArray(),
+        ]);
+        const attachedNoteIds = new Set<string>();
+        for (const layout of allLayouts) {
+          for (const widget of layout.widgets) {
+            const noteId = widget.options?.noteId;
+            if (typeof noteId === 'string' && noteId.length > 0) {
+              attachedNoteIds.add(noteId);
+            }
+          }
+        }
+        return allNotes
+          .filter((note) => !attachedNoteIds.has(note.id))
+          .map((row) => NoteRecordSchema.parse(row))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+      }),
+      addChecklistItem: async (noteId, text) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(noteId);
+        if (!raw) throw new Error(`Note not found: ${noteId}`);
+        const note = NoteRecordSchema.parse(raw);
+        if (note.type !== 'checklist') throw new Error(`Cannot add checklist item to non-checklist note: ${note.type}`);
+
+        const trimmed = text.trim();
+        if (!trimmed) throw new Error('Checklist item text cannot be empty');
+        if (trimmed.length > 500) throw new Error('Checklist item text cannot exceed 500 characters');
+
+        const now = Date.now();
+        const newItem: ChecklistItem = {
+          id: newId(),
+          text: trimmed,
+          done: false,
+          position: note.items.length,
+          createdAt: now,
+          completedAt: null,
+        };
+        const candidate = {
+          ...note,
+          items: [...note.items, newItem],
+          updatedAt: Math.max(now, note.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+      updateChecklistItem: async (noteId, itemId, text) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(noteId);
+        if (!raw) throw new Error(`Note not found: ${noteId}`);
+        const note = NoteRecordSchema.parse(raw);
+        if (note.type !== 'checklist') throw new Error(`Cannot update checklist item in non-checklist note: ${note.type}`);
+
+        const itemIndex = note.items.findIndex((it) => it.id === itemId);
+        if (itemIndex === -1) throw new Error(`Checklist item not found: ${itemId}`);
+
+        const trimmed = text.trim();
+        if (!trimmed) throw new Error('Checklist item text cannot be empty');
+        if (trimmed.length > 500) throw new Error('Checklist item text cannot exceed 500 characters');
+
+        const now = Date.now();
+        const updatedItems = [...note.items];
+        updatedItems[itemIndex] = {
+          ...updatedItems[itemIndex],
+          text: trimmed,
+        };
+        const candidate = {
+          ...note,
+          items: updatedItems,
+          updatedAt: Math.max(now, note.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+      toggleChecklistItem: async (noteId, itemId) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(noteId);
+        if (!raw) throw new Error(`Note not found: ${noteId}`);
+        const note = NoteRecordSchema.parse(raw);
+        if (note.type !== 'checklist') throw new Error(`Cannot toggle checklist item in non-checklist note: ${note.type}`);
+
+        const itemIndex = note.items.findIndex((it) => it.id === itemId);
+        if (itemIndex === -1) throw new Error(`Checklist item not found: ${itemId}`);
+
+        const now = Date.now();
+        const item = note.items[itemIndex];
+        const nextDone = !item.done;
+        const updatedItems = [...note.items];
+        updatedItems[itemIndex] = {
+          ...item,
+          done: nextDone,
+          completedAt: nextDone ? now : null,
+        };
+        const candidate = {
+          ...note,
+          items: updatedItems,
+          updatedAt: Math.max(now, note.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+      deleteChecklistItem: async (noteId, itemId) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(noteId);
+        if (!raw) throw new Error(`Note not found: ${noteId}`);
+        const note = NoteRecordSchema.parse(raw);
+        if (note.type !== 'checklist') throw new Error(`Cannot delete checklist item in non-checklist note: ${note.type}`);
+
+        const remaining = note.items.filter((it) => it.id !== itemId).map((it, idx) => ({ ...it, position: idx }));
+        const now = Date.now();
+        const candidate = {
+          ...note,
+          items: remaining,
+          updatedAt: Math.max(now, note.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+      reorderChecklistItems: async (noteId, orderedItemIds) => db.transaction('rw', db.notes, async () => {
+        const raw = await db.notes.get(noteId);
+        if (!raw) throw new Error(`Note not found: ${noteId}`);
+        const note = NoteRecordSchema.parse(raw);
+        if (note.type !== 'checklist') throw new Error(`Cannot reorder checklist items in non-checklist note: ${note.type}`);
+
+        const currentIds = new Set(note.items.map((it) => it.id));
+        if (
+          orderedItemIds.length !== note.items.length ||
+          new Set(orderedItemIds).size !== note.items.length ||
+          orderedItemIds.some((id) => !currentIds.has(id))
+        ) {
+          throw new Error('Invalid reorder item IDs permutation');
+        }
+        const itemMap = new Map(note.items.map((it) => [it.id, it]));
+        const reordered = orderedItemIds.map((id, idx) => ({
+          ...itemMap.get(id)!,
+          position: idx,
+        }));
+        const now = Date.now();
+        const candidate = {
+          ...note,
+          items: reordered,
+          updatedAt: Math.max(now, note.createdAt),
+        };
+        const updated = NoteRecordSchema.parse(candidate);
+        await db.notes.put(updated);
+        return updated;
+      }),
+    },
     backup: {
       exportData: async () => BackupFileSchema.parse({
         format: BACKUP_FORMAT,
@@ -678,7 +951,7 @@ export function createRepositories(db: AppDB): Repositories {
         const data = parseBackupData(input);
         return db.transaction('rw', [
           db.tasks, db.projects, db.habits, db.habitLogs, db.habitSchedules, db.routines, db.routineItems,
-          db.focusSessions, db.preferences, db.layouts, db.personalEvents,
+          db.focusSessions, db.preferences, db.layouts, db.personalEvents, db.notes,
         ], async () => {
           const { report, rows } = await createImportPlan(data);
           await db.projects.bulkAdd(rows.projects);
@@ -692,6 +965,7 @@ export function createRepositories(db: AppDB): Repositories {
           await db.preferences.bulkAdd(rows.preferences);
           await db.layouts.bulkAdd(rows.layouts);
           await db.personalEvents.bulkAdd(rows.personalEvents);
+          await db.notes.bulkAdd(rows.notes);
           return report;
         });
       },
@@ -701,8 +975,9 @@ export function createRepositories(db: AppDB): Repositories {
 
 function parseBackupData(input: unknown): BackupData {
   const backup = BackupImportFileSchema.parse(input);
-  if (backup.version === 7) return backup.data;
-  if (backup.version === 6) return BackupDataSchema.parse({ ...backup.data, personalEvents: [] });
+  if (backup.version === 8) return backup.data;
+  if (backup.version === 7) return BackupDataSchema.parse({ ...backup.data, notes: [] });
+  if (backup.version === 6) return BackupDataSchema.parse({ ...backup.data, personalEvents: [], notes: [] });
   const data = backup.data;
   const taskRecords = backup.version === 1
     ? data.tasks.map((task) => ({
@@ -735,13 +1010,14 @@ function parseBackupData(input: unknown): BackupData {
     routines: [],
     routineItems: [],
     personalEvents: [],
+    notes: [],
   });
 }
 
 function zeroCounts(): BackupCounts {
   return {
     tasks: 0, projects: 0, habits: 0, habitLogs: 0, habitSchedules: 0, routines: 0, routineItems: 0,
-    focusSessions: 0, preferences: 0, layouts: 0, personalEvents: 0,
+    personalEvents: 0, notes: 0, focusSessions: 0, preferences: 0, layouts: 0,
   };
 }
 

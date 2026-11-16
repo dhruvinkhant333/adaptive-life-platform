@@ -2,6 +2,7 @@ import type {
   FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
   Project, ProjectInput, ProjectUpdate, Routine, RoutineInput, RoutineItem, RoutineUpdate, Task, TaskInput,
   PersonalEvent, PersonalEventInput, PersonalEventUpdate,
+  NoteRecord, NoteCreateInput, NoteUpdateInput, NoteType,
 } from '../schemas';
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
@@ -100,6 +101,19 @@ export interface LayoutRepository {
   remove(id: string): Promise<void>;
   listCustom(): Promise<Layout[]>;
 }
+export interface NoteRepository {
+  get(id: string): Promise<NoteRecord | undefined>;
+  list(filter?: { type?: NoteType; pinned?: boolean }): Promise<NoteRecord[]>;
+  create(input: NoteCreateInput): Promise<NoteRecord>;
+  update(id: string, patch: NoteUpdateInput): Promise<NoteRecord>;
+  delete(id: string): Promise<void>;
+  listOrphaned(): Promise<NoteRecord[]>;
+  addChecklistItem(noteId: string, text: string): Promise<NoteRecord>;
+  updateChecklistItem(noteId: string, itemId: string, text: string): Promise<NoteRecord>;
+  toggleChecklistItem(noteId: string, itemId: string): Promise<NoteRecord>;
+  deleteChecklistItem(noteId: string, itemId: string): Promise<NoteRecord>;
+  reorderChecklistItems(noteId: string, orderedItemIds: string[]): Promise<NoteRecord>;
+}
 export interface BackupRepository {
   exportData(): Promise<BackupFile>;
   previewImport(input: unknown): Promise<ImportReport>;
@@ -116,5 +130,6 @@ export interface Repositories {
   focus: FocusSessionRepository;
   preferences: PreferenceRepository;
   layouts: LayoutRepository;
+  notes: NoteRepository;
   backup: BackupRepository;
 }

@@ -13,6 +13,7 @@ const RECORD_LABELS: Record<keyof BackupCounts, string> = {
   habitLogs: 'Habit logs',
   habitSchedules: 'Habit schedules',
   personalEvents: 'Personal events',
+  notes: 'Personal notes',
   routines: 'Routines',
   routineItems: 'Routine memberships',
   focusSessions: 'Focus sessions',

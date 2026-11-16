@@ -245,6 +245,12 @@ export function WidgetContent({ widget, data, tasks, completedToday, scheduledTo
     case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Key statistics are no longer shown because their counts duplicate your daily overview.</p></WidgetHeader>;
     case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Progression is optional and unavailable until connected to real records.</p></WidgetHeader>;
     case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Quests are unavailable until connected to real records.</p></WidgetHeader>;
+    case 'dailyPlan': return <WidgetHeader icon={<BookOpen />} title={title} detail="Daily tasks" dragHandle={dragHandle}><p className="widget-empty">Daily plan is active on your dashboard.</p></WidgetHeader>;
+    case 'calendarCompact': return <WidgetHeader icon={<Clock3 />} title={title} detail="Monthly view" dragHandle={dragHandle}><p className="widget-empty">Calendar preview is active.</p></WidgetHeader>;
+    case 'upNext': return <WidgetHeader icon={<Clock3 />} title={title} detail="Upcoming activities" dragHandle={dragHandle}><p className="widget-empty">Up next activities.</p></WidgetHeader>;
+    case 'quickNote':
+    case 'stickyNote':
+    case 'checklist': return <WidgetHeader icon={<BookOpen />} title={title} detail="Personal Note" dragHandle={dragHandle}><p className="widget-empty">Personal content active on your dashboard.</p></WidgetHeader>;
   }
 }
 
