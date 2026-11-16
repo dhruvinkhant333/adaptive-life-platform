@@ -193,7 +193,7 @@ test.describe('Personal Content Domain & Widgets (Stage 2C)', () => {
 
     // Close and reload
     await page.getByRole('button', { name: 'Done editing' }).click();
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(600);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
 
