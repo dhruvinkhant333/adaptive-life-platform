@@ -5,7 +5,7 @@ import { createRepositories } from '../data/repositories/dexie';
 import { BackupFileSchema } from '../data/schemas/backup';
 import type { Task } from '../data/schemas';
 import { calendarDaysBetween, DEFAULT_TASK_FILTERS, filterAndSortTasks, selectOverdueTasks, selectTodayTasks, selectUpcomingTasks, setShowCompletedForContext, showCompletedForContext, weeklyAgenda } from '../utils/planning';
-import { toDateKey } from '../utils/dates';
+import { monthGridStartKey, toDateKey } from '../utils/dates';
 
 let count = 0;
 const fresh = () => createRepositories(new AppDB(`planning-${++count}-${Math.random()}`));
@@ -70,7 +70,7 @@ describe('date-based planning selectors', () => {
       const preferences = {
         id: 'prefs' as const, theme: 'dark' as const, accent: '#3B82F6', density: 'comfortable' as const,
         fontScale: 1, reducedMotion: false, hiddenModules: [], preset: 'balanced' as const,
-        showCompletedTasks: false, showCompletedByContext: {},
+        showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
       };
       const allTasks = {
         ...preferences,
@@ -99,7 +99,7 @@ describe('date-based planning selectors', () => {
       const preferences = {
         id: 'prefs' as const, theme: 'dark' as const, accent: '#3B82F6', density: 'comfortable' as const,
         fontScale: 1, reducedMotion: false, hiddenModules: [], preset: 'balanced' as const,
-        showCompletedTasks: false, showCompletedByContext: {},
+        showCompletedTasks: false, showCompletedByContext: {}, todayFocus: null,
       };
       const enabled = {
         ...preferences,
@@ -135,13 +135,29 @@ describe('date-based planning selectors', () => {
   it('limits upcoming to future schedules and respects the seven-day boundary', () => {
     const tasks = [
       task('tomorrow', { dueDate: '2026-11-07' }),
-      task('last-day', { startDate: '2026-11-13' }),
-      task('outside-week', { dueDate: '2026-11-14' }),
+      task('last-day', { startDate: '2026-11-12' }),
+      task('outside-week', { dueDate: '2026-11-13' }),
       task('no-date'),
       task('completed-future', { dueDate: '2026-11-08', status: 'done' }),
     ];
     expect(selectUpcomingTasks(tasks, today).map((item) => item.id)).toEqual(['tomorrow', 'last-day']);
     expect(selectUpcomingTasks(tasks, today, 'all').map((item) => item.id)).toEqual(['tomorrow', 'last-day', 'outside-week']);
+  });
+
+  it('uses a rolling inclusive seven-date range for both Upcoming selectors', () => {
+    const tasks = [task('last-day', { dueDate: '2026-11-14' }), task('next-day', { dueDate: '2026-11-15' })];
+    expect(selectUpcomingTasks(tasks, '2026-11-08').map(({ id }) => id)).toEqual(['last-day']);
+    expect(weeklyAgenda(tasks, '2026-11-08').map(({ date }) => date)).toEqual([
+      '2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14',
+    ]);
+    expect(weeklyAgenda(tasks, '2026-11-08').map(({ open }) => open)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it('starts month grids on Monday across Sunday starts, leap years and year transitions', () => {
+    expect(monthGridStartKey('2023-01-01')).toBe('2022-12-26'); // Sunday start
+    expect(monthGridStartKey('2024-01-01')).toBe('2024-01-01'); // Monday start
+    expect(monthGridStartKey('2024-02-29')).toBe('2024-01-29'); // Leap February
+    expect(monthGridStartKey('2025-01-01')).toBe('2024-12-30'); // Year transition
   });
 
   it('builds a seven-day agenda with task counts and no duplicate task entries', () => {
@@ -189,7 +205,7 @@ describe('backup compatibility for planning state', () => {
     const habit = await source.habits.create({ name: 'Read' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     const exported = await source.backup.exportData();
-    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 5, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
+    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 8, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
 
     const { tasks: oldTasks, ...data } = exported.data;
     const v2 = {
@@ -212,7 +228,7 @@ describe('backup compatibility for planning state', () => {
     const source = fresh();
     await source.preferences.save({ showCompletedTasks: true });
     const current = await source.backup.exportData();
-    const { showCompletedTasks: _showCompletedTasks, showCompletedByContext: _showCompletedByContext, ...legacyPreferences } = current.data.preferences[0];
+    const { showCompletedTasks: _showCompletedTasks, showCompletedByContext: _showCompletedByContext, todayFocus: _todayFocus, ...legacyPreferences } = current.data.preferences[0];
     const v1Task = current.data.tasks.map(({ planningStatus: _planningStatus, projectId: _projectId, startDate: _startDate, description: _description, tags: _tags, ...taskRecord }) => taskRecord);
     const v2Tasks = current.data.tasks.map(({ planningStatus: _planningStatus, ...taskRecord }) => taskRecord);
 
@@ -230,19 +246,39 @@ describe('backup compatibility for planning state', () => {
 
   it('imports v4 global preferences as fallback and round-trips v5 context preferences', async () => {
     const source = fresh();
+    const habit = await source.habits.create({ name: 'Legacy backup habit', frequency: 'weekly', weeklyTarget: 3 });
+    const habitLog = await source.habitLogs.setForDate(habit.id, '2026-11-06', true);
     const sourcePreferences = await source.preferences.save({
       showCompletedTasks: true,
       showCompletedByContext: { allTasks: false, 'project:alpha': true, today: true },
     });
     const current = await source.backup.exportData();
-    expect(current.version).toBe(5);
-    const { showCompletedByContext: _contextPreferences, ...v4Preferences } = current.data.preferences[0];
+    expect(current.version).toBe(8);
+    const { showCompletedByContext: _contextPreferences, todayFocus: _todayFocus, ...v4Preferences } = current.data.preferences[0];
     const v4 = { ...current, version: 4 as const, data: { ...current.data, preferences: [v4Preferences] } };
     const legacyTarget = fresh();
-    await legacyTarget.backup.importData(v4);
+    const v4Report = await legacyTarget.backup.importData(v4);
     const importedV4 = await legacyTarget.preferences.get();
     expect(importedV4.showCompletedByContext).toEqual({});
+    expect(importedV4.todayFocus).toBeNull();
     expect(showCompletedForContext(importedV4, 'allTasks')).toBe(true);
+    expect(v4Report.added.habitSchedules).toBe(1);
+    expect(await legacyTarget.habitSchedules.listForHabit(habit.id)).toMatchObject([
+      { type: 'weeklyTarget', weeklyTarget: 3, effectiveFrom: '2026-11-06' },
+    ]);
+    expect(habitLog).toBe(true);
+    expect(await legacyTarget.habitLogs.listForHabit(habit.id)).toHaveLength(1);
+
+    const { habitSchedules: _schedules, routines: _routines, routineItems: _items, ...v5Data } = current.data;
+    const v5 = { ...current, version: 5 as const, data: v5Data };
+    const legacyV5Target = fresh();
+    const v5Report = await legacyV5Target.backup.importData(v5);
+    expect(v5Report.added.habitSchedules).toBe(1);
+    expect(await legacyV5Target.habitSchedules.listForHabit(habit.id)).toMatchObject([
+      { type: 'weeklyTarget', weeklyTarget: 3, effectiveFrom: '2026-11-06' },
+    ]);
+    expect(await legacyV5Target.habitLogs.listForHabit(habit.id)).toEqual(await source.habitLogs.listForHabit(habit.id));
+    expect(await legacyV5Target.routines.list()).toEqual([]);
 
     const target = fresh();
     await target.backup.importData(current);

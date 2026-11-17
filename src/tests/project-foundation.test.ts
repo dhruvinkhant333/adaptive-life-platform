@@ -27,7 +27,7 @@ const oldHabit = {
 };
 
 describe('project and task data foundation', () => {
-  it('upgrades v2 databases through v3-v5 without losing existing records or IDs', async () => {
+  it('upgrades v2 databases through v3-v6 without losing existing records or IDs', async () => {
     const name = `project-migration-${Math.random()}`;
     const legacy = new Dexie(name);
     legacy.version(1).stores({
@@ -66,8 +66,11 @@ describe('project and task data foundation', () => {
     expect(await migrated.tasks.get('existing-task')).toEqual({
       ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
     });
-    expect(await migrated.habits.get('existing-habit')).toEqual(oldHabit);
+    expect(await migrated.habits.get('existing-habit')).toEqual({ ...oldHabit, description: '', updatedAt: oldHabit.createdAt });
     expect(await migrated.habitLogs.get('existing-habit:2026-11-06')).toMatchObject({ habitId: 'existing-habit' });
+    expect(await migrated.habitSchedules.get('legacy:existing-habit')).toMatchObject({
+      id: 'legacy:existing-habit', habitId: oldHabit.id, type: 'daily', effectiveFrom: '2026-11-06', effectiveTo: null,
+    });
     expect(await migrated.focusSessions.get('existing-focus')).toMatchObject({ id: 'existing-focus' });
     expect(await migrated.preferences.get('prefs')).toMatchObject({ theme: 'light', preset: 'balanced', showCompletedTasks: false });
     expect(await migrated.layouts.get('preset:balanced')).toMatchObject({ id: 'preset:balanced' });
@@ -78,7 +81,7 @@ describe('project and task data foundation', () => {
     migrated.close();
   });
 
-  it('upgrades a realistic v1 database through v2-v5 without losing existing records', async () => {
+  it('upgrades a realistic v1 database through v2-v6 without losing existing records', async () => {
     const name = `project-migration-v1-${Math.random()}`;
     const legacy = new Dexie(name);
     legacy.version(1).stores({
@@ -114,8 +117,11 @@ describe('project and task data foundation', () => {
     expect(await migrated.tasks.get(oldTask.id)).toEqual({
       ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
     });
-    expect(await migrated.habits.get(oldHabit.id)).toEqual(oldHabit);
+    expect(await migrated.habits.get(oldHabit.id)).toEqual({ ...oldHabit, description: '', updatedAt: oldHabit.createdAt });
     expect(await migrated.habitLogs.get(habitLog.id)).toEqual(habitLog);
+    expect(await migrated.habitSchedules.get(`legacy:${oldHabit.id}`)).toMatchObject({
+      type: 'daily', effectiveFrom: habitLog.date, effectiveTo: null,
+    });
     expect(await migrated.focusSessions.get(focusSession.id)).toEqual({
       ...focusSession, linkedTaskId: null, subjectId: null,
     });
@@ -275,10 +281,11 @@ describe('project and task data foundation', () => {
     expect(await repos.tasks.list()).toContainEqual(expect.objectContaining({
       ...oldTask, projectId: null, startDate: null, description: '', tags: [],
     }));
-    expect(await repos.habits.list()).toContainEqual(oldHabit);
+    expect(await repos.habits.list()).toContainEqual({ ...oldHabit, description: '', updatedAt: oldHabit.createdAt });
+    expect(await repos.habitSchedules.listForHabit(oldHabit.id)).toHaveLength(1);
   });
 
-  it('exports and imports v5 backups with projects, planning state and preferences', async () => {
+  it('exports and imports v6 backups with projects, schedules, routines and preferences', async () => {
     const source = fresh();
     const project = await source.projects.create({ name: 'Backup project', description: 'Retain the relationship' });
     const task = await source.tasks.create({
@@ -288,6 +295,8 @@ describe('project and task data foundation', () => {
     await source.projects.archive(project.id);
     const habit = await source.habits.create({ name: 'Walk' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
+    const routine = await source.routines.create({ name: 'Morning', orderingMode: 'ordered' });
+    const item = await source.routines.addHabit(routine.id, habit.id);
     const focusSession = { ...createSession(60_000, 500, task.id), status: 'completed' as const, completedAt: 60_500 };
     await source.focus.save(focusSession);
     await source.preferences.save({
@@ -301,7 +310,7 @@ describe('project and task data foundation', () => {
     const savedLayout = await source.layouts.get(layout.id);
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      version: 5,
+      version: 8,
       data: {
         projects: [expect.objectContaining({ id: project.id, status: 'archived' })],
         tasks: [expect.objectContaining({
@@ -310,6 +319,9 @@ describe('project and task data foundation', () => {
         })],
         habits: [expect.objectContaining({ id: habit.id })],
         habitLogs: [expect.objectContaining({ id: `${habit.id}:2026-11-06` })],
+        habitSchedules: [expect.objectContaining({ habitId: habit.id, type: 'daily' })],
+        routines: [expect.objectContaining({ id: routine.id, orderingMode: 'ordered' })],
+        routineItems: [expect.objectContaining({ id: item.id, routineId: routine.id, habitId: habit.id })],
         focusSessions: [expect.objectContaining({ id: focusSession.id, linkedTaskId: task.id, status: 'completed' })],
         preferences: [expect.objectContaining({
           id: 'prefs', theme: 'light', showCompletedTasks: true,
@@ -326,6 +338,9 @@ describe('project and task data foundation', () => {
     expect(await target.tasks.list()).toContainEqual(task);
     expect(await target.habits.list()).toContainEqual(habit);
     expect(await target.habitLogs.listForHabit(habit.id)).toEqual(await source.habitLogs.listForHabit(habit.id));
+    expect(await target.habitSchedules.listForHabit(habit.id)).toEqual(await source.habitSchedules.listForHabit(habit.id));
+    expect(await target.routines.get(routine.id)).toEqual(routine);
+    expect(await target.routines.listItems(routine.id)).toEqual([item]);
     expect(await target.focus.listCompleted()).toContainEqual(focusSession);
     expect(await target.preferences.get()).toMatchObject({
       theme: 'light', showCompletedTasks: true,

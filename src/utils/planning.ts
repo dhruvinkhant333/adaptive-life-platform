@@ -75,7 +75,9 @@ export function nextScheduledDate(task: Task, after: string): string | null {
 }
 
 export function selectUpcomingTasks(tasks: readonly Task[], today: string, days: number | 'all' = 7, includeCompleted = false): Task[] {
-  const lastDay = days === 'all' ? null : addDays(today, days);
+  // `days` counts calendar dates including the first date after today. Upcoming
+  // tasks are strictly future-dated, so a seven-day window ends at today + 6.
+  const lastDay = days === 'all' ? null : addDays(today, days - 1);
   return tasks.filter((task) => {
     if (task.planningStatus !== 'planned' || (!includeCompleted && task.status !== 'open')) return false;
     const date = nextScheduledDate(task, today);
@@ -91,7 +93,7 @@ export interface WeeklyAgendaDay {
 }
 
 export function weeklyAgenda(tasks: readonly Task[], today: string): WeeklyAgendaDay[] {
-  const end = addDays(today, 6);
+  const end = addDays(today, 6); // Inclusive seven-date range: today through today + 6.
   return Array.from({ length: 7 }, (_, index) => {
     const date = addDays(today, index);
     const dayTasks = tasks.filter((task) => {

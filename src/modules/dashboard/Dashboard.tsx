@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Clock3, Flame, Grip, Minus, Plus,
+  ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, Clock3, Flame, Grip, Minus, Plus,
   RotateCcw, Sparkles, Target, TrendingUp, X,
 } from 'lucide-react';
 import { useTaskStore } from '../../app/providers/services';
@@ -8,12 +8,13 @@ import type { AppData } from '../../app/types';
 import { PRESET_LABELS } from '../../data/presets';
 import { WIDGET_META } from '../../data/widgets';
 import type { Task, WidgetConfig } from '../../data/schemas';
-import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget, setWidgetOption } from '../../features/customization/layoutOps';
-import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
-import { toDateKey } from '../../utils/dates';
-import { dailyTaskProgress } from '../../utils/dailyProgress';
+import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
+import { toDateKey, weekStartDateKey } from '../../utils/dates';
 import { selectTodayTasks, setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
+import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
+import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
 import { Link } from 'react-router-dom';
+import { HabitConsistencyWidget, ProjectOverviewWidget, WeeklyProgressWidget } from './widgets';
 
 interface DashboardProps { data: AppData; onQuickAdd(): void; notify(message: string): void }
 
@@ -23,13 +24,27 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [layoutName, setLayoutName] = useState('');
   const tasks = useTaskStore((state) => state.tasks);
   const toggleTask = useTaskStore((state) => state.toggle);
+  const [, setDatePulse] = useState(toDateKey());
+  useEffect(() => { const timer = window.setInterval(() => setDatePulse(toDateKey()), 60_000); return () => window.clearInterval(timer); }, []);
   const todayKey = toDateKey();
   const showCompletedToday = showCompletedForContext(data.preferences, 'today');
-  const todayTasks = useMemo(() => selectTodayTasks(tasks, todayKey).sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority])), [tasks, todayKey]);
+  const savedFocus = focusForDate(data.preferences.todayFocus, todayKey);
+  const focusedTasks = resolveFocusTasks(savedFocus, tasks);
+  const todayFocus = { ...savedFocus, taskIds: focusedTasks.map((task) => task.id) };
+  const focusedIds = new Set(todayFocus.taskIds);
   const todayVisibleTasks = useMemo(() => selectTodayTasks(tasks, todayKey, showCompletedToday), [showCompletedToday, tasks, todayKey]);
-  const taskProgress = useMemo(() => dailyTaskProgress(tasks, todayKey), [tasks, todayKey]);
-  const doneHabits = data.habits.filter((habit) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey)).length;
-  const progress = taskProgress.percentage;
+  const { taskProgress, scheduledHabits: todayHabits, doneHabits, weeklyTasks, flexibleHabits } = useMemo(
+    () => deriveDashboardMetrics(tasks, data.habits, data.habitSchedules, data.habitLogs, todayKey),
+    [data.habitLogs, data.habitSchedules, data.habits, tasks, todayKey],
+  );
+  const toggleTodayFocus = (taskId: string) => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const next = toggleFocusTask(todayFocus, task, !focusedIds.has(taskId));
+    void data.updatePreferences({ todayFocus: next }).catch((error) =>
+      data.showError(error instanceof Error ? error.message : 'Focus marker could not be saved.'),
+    );
+  };
 
   const changeWidgets = async (widgets: WidgetConfig[]) => {
     try { await data.setWidgets(widgets); } catch (e) { data.showError(e instanceof Error ? e.message : 'Dashboard layout could not be saved.'); }
@@ -75,6 +90,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       total={taskProgress.scheduledToday.length}
       completed={taskProgress.completedScheduledToday.length}
       overdue={taskProgress.overdue.length}
+      focusedIds={focusedIds}
       showCompleted={showCompletedToday}
       onShowCompleted={(showCompleted) => {
         void data.updatePreferences({ showCompletedByContext: setShowCompletedForContext(data.preferences, 'today', showCompleted) }).catch((error) =>
@@ -82,6 +98,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         );
       }}
       onToggle={(id) => void toggleTask(id).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}
+      onToggleFocus={toggleTodayFocus}
     />
 
     {editing && <div className="editor-panel" aria-label="Dashboard editor">
@@ -112,17 +129,18 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         <WidgetContent
           widget={widget}
           data={data}
-          taskCount={tasks.length}
-          todayTasks={todayTasks}
           completedToday={taskProgress.completedScheduledToday.length}
           scheduledToday={taskProgress.scheduledToday.length}
           completedAnyToday={taskProgress.completedToday.length}
           overdueCount={taskProgress.overdue.length}
           undatedCount={taskProgress.withoutDueDate.length}
+          noDatesCount={taskProgress.withoutAnyDates.length}
           doneHabits={doneHabits}
-          progress={progress}
+          flexibleHabits={flexibleHabits}
+          weeklyTasks={weeklyTasks}
+          scheduledHabits={todayHabits}
+          todayKey={todayKey}
           onQuickAdd={onQuickAdd}
-          onToggleTask={(id) => void toggleTask(id).catch((e: unknown) => data.showError(e instanceof Error ? e.message : 'Task status could not be changed.'))}
         />
         {editing && <div className="widget-controls" aria-label={`${WIDGET_META[widget.type].title} controls`}>
           <button className="icon-button" aria-label={`Move ${WIDGET_META[widget.type].title} up`} disabled={index === 0} onClick={() => change((current) => moveWidget(current, widget.id, -1))}><ArrowUp size={15} /></button>
@@ -130,41 +148,48 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
           <select aria-label={`Size of ${WIDGET_META[widget.type].title}`} value={widget.size} onChange={(event) => change((current) => resizeWidget(current, widget.id, event.target.value as WidgetConfig['size']))}>
             <option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option>
           </select>
-          {widget.type === 'priorities' && <label className="widget-option">Show
-            <select aria-label="Priority items to show" value={typeof widget.options.maxItems === 'number' ? widget.options.maxItems : 4} onChange={(event) => change((current) => setWidgetOption(current, widget.id, 'maxItems', Number(event.target.value)))}>
-              <option value="3">3</option><option value="4">4</option><option value="5">5</option>
-            </select>
-          </label>}
           <button className="icon-button danger-hover" aria-label={`Remove ${WIDGET_META[widget.type].title}`} onClick={() => change((current) => removeWidget(current, widget.id))}><X size={15} /></button>
         </div>}
       </article>)}</div>}
   </section>;
 }
 
-function TodayPlanCard({ tasks, total, completed, overdue, showCompleted, onShowCompleted, onToggle }: {
-  tasks: Task[]; total: number; completed: number; overdue: number; showCompleted: boolean;
-  onShowCompleted(value: boolean): void; onToggle(id: string): void;
+function TodayPlanCard({ tasks, total, completed, overdue, focusedIds, showCompleted, onShowCompleted, onToggle, onToggleFocus }: {
+  tasks: Task[]; total: number; completed: number; overdue: number; focusedIds: ReadonlySet<string>; showCompleted: boolean;
+  onShowCompleted(value: boolean): void; onToggle(id: string): void; onToggleFocus(id: string): void;
 }) {
   const percent = total ? Math.round((completed / total) * 100) : 0;
-  return <section className="panel today-plan-panel" aria-label="Today’s plan">
-    <div className="panel-heading"><div><h2>Today’s plan</h2><p>{completed} of {total} scheduled tasks complete</p></div><div className="today-plan-links">
-      {overdue > 0 && <Link to="/plan/overdue">{overdue} overdue</Link>}<Link to="/plan">Open task list</Link><Link to="/plan/inbox">Inbox</Link>
+  return <section className="panel today-plan-panel" aria-label="Today’s tasks">
+    <div className="panel-heading"><div><h2>Tasks for today</h2><p>{total ? `${total} scheduled · ${completed} completed` : 'Nothing is scheduled for today.'}</p></div><div className="today-plan-links">
+      {overdue > 0 && <Link to="/plan/overdue">{overdue} overdue</Link>}<Link to="/plan">All tasks</Link><Link to="/plan/inbox">Inbox</Link>
     </div></div>
-    <div className="today-progress-line"><div className="project-progress-track" role="progressbar" aria-label="Today’s task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div><b>{percent}%</b></div>
-    <div className="panel-toolbar"><span>{tasks.length} {showCompleted ? 'scheduled' : 'open'} {tasks.length === 1 ? 'task' : 'tasks'}</span><label className="check-label"><input type="checkbox" checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} /> Show completed</label></div>
-    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => <li key={task.id}>
-      <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => onToggle(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
-      <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link><span className={`priority-label ${task.priority}`}>{task.priority}</span>
-    </li>)}</ul> : <div className="widget-empty">{showCompleted ? 'Nothing scheduled for today yet.' : 'Your open tasks for today are clear.'}</div>}
+    {total > 0 && <div className="today-progress-line"><div className="project-progress-track" role="progressbar" aria-label="Today’s task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div><b>{percent}%</b></div>}
+    <div className="panel-toolbar"><span>{tasks.length} {showCompleted ? 'tasks' : 'open tasks'}</span><label className="check-label"><input type="checkbox" checked={showCompleted} onChange={(event) => onShowCompleted(event.target.checked)} /> Show completed</label></div>
+    {tasks.length ? <ul className="today-plan-list">{tasks.map((task) => {
+      const focused = focusedIds.has(task.id);
+      return <li key={task.id} className={focused ? 'is-focused' : undefined}>
+        <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={() => onToggle(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
+        <Link to={`/plan/task/${encodeURIComponent(task.id)}`}>{task.title}</Link>
+        <span className={`priority-label ${task.priority}`}>{task.priority}</span>
+        {task.status === 'open' && task.planningStatus === 'planned' && <button
+          type="button"
+          className={`focus-task-toggle ${focused ? 'is-focused' : ''}`}
+          aria-label={focused ? `Remove ${task.title} from focus` : `Mark ${task.title} as focus`}
+          aria-pressed={focused}
+          onClick={() => onToggleFocus(task.id)}
+        ><Target size={13} /><span>{focused ? 'Focused' : 'Focus'}</span></button>}
+        {task.status === 'done' && focused && <span className="focus-task-state"><Target size={13} /> Focused</span>}
+      </li>;
+    })}</ul> : <div className="widget-empty">{showCompleted ? 'No tasks are scheduled for today.' : 'You’re clear for today. Add a task when you need one, or review upcoming work.'}</div>}
   </section>;
 }
 
-function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, doneHabits, progress, onQuickAdd, onToggleTask }: {
-  widget: WidgetConfig; data: AppData; taskCount: number; todayTasks: Task[];
-  completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; doneHabits: number; progress: number; onQuickAdd(): void; onToggleTask(id: string): void;
+export function WidgetContent({ widget, data, tasks, completedToday, scheduledToday, completedAnyToday, overdueCount, undatedCount, noDatesCount, doneHabits, flexibleHabits, scheduledHabits, weeklyTasks, todayKey, onQuickAdd, dragHandle }: {
+  widget: WidgetConfig; data: AppData; tasks?: Task[];
+  completedToday: number; scheduledToday: number; completedAnyToday: number; overdueCount: number; undatedCount: number; noDatesCount: number; doneHabits: number; flexibleHabits: AppData['habits']; scheduledHabits: AppData['habits']; weeklyTasks: { date: string; count: number }[]; todayKey: string; onQuickAdd(): void;
+  dragHandle?: ReactNode;
 }) {
   const title = WIDGET_META[widget.type].title;
-  const maxItems = typeof widget.options.maxItems === 'number' ? widget.options.maxItems : 4;
   const active = data.activeFocus;
   const [tick, setTick] = useState(Date.now());
   useEffect(() => {
@@ -180,66 +205,55 @@ function WidgetContent({ widget, data, taskCount, todayTasks, completedToday, sc
   }, [active?.status, focusRemaining]);
   const [minute, second] = [Math.floor(focusRemaining / 60_000), Math.floor((focusRemaining % 60_000) / 1000)];
   const habitLogs = data.habitLogs;
-  const completionLabel = `${completedToday} of ${scheduledToday} planned today`;
+  const todayHabits = scheduledHabits;
   switch (widget.type) {
     case 'welcome': return <div className="welcome-widget">
       <div className="welcome-copy"><span className="welcome-icon"><Sparkles size={18} /></span><span className="eyebrow">YOUR DAILY OVERVIEW</span>
-        <h2>Make room for what matters.</h2><p>{openSummary(scheduledToday, completedToday, overdueCount, undatedCount, doneHabits, data.habits.length)}</p>
+        <h2>Make room for what matters.</h2><p>{scheduledToday ? `${scheduledToday} tasks scheduled today; ${completedToday} completed from today’s plan.` : 'No tasks are scheduled today. There is no progress to measure.'}</p>
       </div>
-      <div className="welcome-metrics"><div className="progress-ring" style={{ '--progress': `${progress}%` } as CSSProperties & { '--progress': string }}><span>{progress}<small>%</small></span></div><div><b>{completionLabel}</b><small>{data.habits.length - doneHabits} habits left to check in</small></div></div>
+      <div className="welcome-metrics"><div>
+        {completedAnyToday > 0 && <small>Tasks completed today: {completedAnyToday}</small>}
+        {overdueCount > 0 && <small>Open overdue: {overdueCount}</small>}
+        {undatedCount > 0 && <small>Open tasks without a due date: {undatedCount} ({noDatesCount} with no dates at all)</small>}
+        {todayHabits.length > 0 && <small>Scheduled habits today: {doneHabits} of {todayHabits.length} checked in</small>}
+        {flexibleHabits.length > 0 && <small>Flexible weekly goals: {flexibleHabits.length}</small>}
+      </div></div>
       <button className="button primary" onClick={onQuickAdd}><Plus size={16} /> Add a task</button>
     </div>;
-    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail={`${Math.min(todayTasks.length, maxItems)} of ${todayTasks.length}`}>
-      {todayTasks.length ? <ul className="task-preview-list">{todayTasks.slice(0, maxItems).map((task) => <li key={task.id}>
-        <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`Complete ${task.title}`} onClick={() => onToggleTask(task.id)}>{task.status === 'done' && <Check size={12} />}</button>
-        <span className="task-preview-title">{task.title}</span><span className={`priority-dot ${task.priority}`} title={`${task.priority} priority`} />
-      </li>)}</ul> : <div className="widget-empty"><Check size={17} /> Your priority list is clear.</div>}
-      <button className="text-button" onClick={onQuickAdd}><Plus size={14} /> Add priority</button>
+    case 'priorities': return <WidgetHeader icon={<Target />} title={title} detail="Optional task marker" dragHandle={dragHandle}><p className="widget-empty">Mark a task as Focus within today’s task list. Focus never removes it from your plan.</p></WidgetHeader>;
+    case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Schedule preview is unavailable until Life Calendar is connected.</p></WidgetHeader>;
+    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${todayHabits.length} scheduled`} dragHandle={dragHandle}>
+      <h3>Scheduled habits today</h3>
+      {scheduledHabits.length ? <ul className="habit-preview-list">{scheduledHabits.slice(0, 4).map((habit) => {
+        const done = habitLogs.some((log) => log.habitId === habit.id && log.date === todayKey);
+        const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey);
+        return <li key={habit.id}><button className={`check-control ${done ? 'checked habit-check' : ''}`} aria-label={`${done ? 'Undo' : 'Complete'} ${habit.name} today`} onClick={() => void data.setHabitCheckIn(habit.id, !done).catch((e) => data.showError(e instanceof Error ? e.message : 'Habit check-in failed.'))}>{done && <Check size={12} />}</button><span>{habit.name}</span><small>{schedule ? schedule.type === 'weeklyTarget' ? 'Flexible weekly goal' : `Fixed schedule · ${habitScheduleSummary(schedule)}` : 'Schedule unavailable'}</small></li>;
+      })}</ul> : <div className="widget-empty">{data.habits.length ? 'No habits are scheduled today; rest days are part of the plan.' : 'Set up a habit to start a gentle routine.'}</div>}
+      <h3>Flexible weekly goals</h3>
+      {flexibleHabits.length ? <ul className="habit-preview-list">{flexibleHabits.map((habit) => { const schedule = habitScheduleForDate(habit.id, data.habitSchedules, todayKey); const progress = weeklyProgress(habit, habitLogs, weekStartDateKey(todayKey), data.habitSchedules, todayKey); return <li key={habit.id}><span>{habit.name}</span><small>{progress.done}/{schedule?.type === 'weeklyTarget' ? schedule.weeklyTarget : 0} check-ins this week · any days</small></li>; })}</ul> : <p className="muted-copy">No flexible weekly goals set.</p>}
     </WidgetHeader>;
-    case 'schedule': return <WidgetHeader icon={<Clock3 />} title={title} detail="Preview">
-      <div className="schedule-list"><div><time>09:30</time><span className="schedule-mark blue" /><p><b>Focused work</b><small>Personal time block · sample</small></p></div><div><time>13:00</time><span className="schedule-mark purple" /><p><b>Review notes</b><small>Study session · sample</small></p></div><div><time>16:30</time><span className="schedule-mark green" /><p><b>Take a walk</b><small>Wellbeing · sample</small></p></div></div>
-      <span className="disclaimer">Sample schedule · calendar not connected</span>
-    </WidgetHeader>;
-    case 'habits': return <WidgetHeader icon={<Flame />} title={title} detail={`${doneHabits}/${data.habits.length} done`}>
-      {data.habits.length ? <ul className="habit-preview-list">{data.habits.slice(0, 4).map((habit) => {
-        const done = habitLogs.some((log) => log.habitId === habit.id && log.date === toDateKey());
-        return <li key={habit.id}><button className={`check-control ${done ? 'checked habit-check' : ''}`} aria-label={`${done ? 'Undo' : 'Complete'} ${habit.name} today`} onClick={() => void data.toggleHabit(habit.id).catch((e) => data.showError(e instanceof Error ? e.message : 'Habit check-in failed.'))}>{done && <Check size={12} />}</button><span>{habit.name}</span><small>{habit.frequency === 'daily' ? 'Daily' : `${habit.weeklyTarget}× / week`}</small></li>;
-      })}</ul> : <div className="widget-empty">Set up a habit to start a gentle routine.</div>}
-    </WidgetHeader>;
-    case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'}>
+    case 'focus': return <WidgetHeader icon={<Clock3 />} title={title} detail={active ? active.status === 'paused' ? 'Paused' : 'In progress' : 'Ready when you are'} dragHandle={dragHandle}>
       <div className="focus-widget-time">{active ? `${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}` : '25:00'}</div>
       <div className="focus-widget-actions">{active ? <><button className="button primary" onClick={() => void (active.status === 'paused' ? data.resumeFocus() : data.pauseFocus()).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer update failed.'))}>{active.status === 'paused' ? <ChevronDown size={15} /> : <Minus size={15} />}{active.status === 'paused' ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => void data.resetFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer reset failed.'))}>Reset</button></> :
         <button className="button primary" onClick={() => void data.startFocus(25).catch((e) => data.showError(e instanceof Error ? e.message : 'Timer could not start.'))}><Target size={15} /> Start focus</button>}</div>
       <span className="disclaimer">Elapsed time is not a measure of concentration.</span>
     </WidgetHeader>;
-    case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Sample records">
-      <div className="academic-preview"><div className="academic-progress"><span>Image Processing and Computer Vision</span><b>2 / 4 topics</b></div><div className="bar-track"><i style={{ width: '50%' }} /></div>
-        <div className="topic-pills">{SAMPLE_ACADEMICS.slice(1).map((item) => <span key={item.id} className={item.hint?.includes('ready') ? 'ready' : ''}>{item.label}</span>)}</div>
-      </div><span className="disclaimer">Example data · academic tools are a preview</span>
-    </WidgetHeader>;
-    case 'weekly': return <WidgetHeader icon={<TrendingUp />} title={title} detail="This week">
-      <div className="weekly-chart" role="img" aria-label="Sample weekly activity chart"><div className="chart-bars">{[38, 63, 46, 85, 58, 72, 30].map((height, i) => <span key={i} style={{ height: `${height}%` }} className={i === 3 ? 'today' : ''} />)}</div><div className="chart-labels">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => <small key={i}>{day}</small>)}</div></div>
-      <span className="disclaimer">Illustrative activity · not a measured productivity score</span>
-    </WidgetHeader>;
-    case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="From your records">
-      <div className="stats-row"><div><b>{taskCount}</b><small>Tasks total</small></div><div><b>{completedAnyToday}</b><small>Completed today</small></div><div><b>{doneHabits}</b><small>Habits today</small></div></div>
-    </WidgetHeader>;
-    case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Optional preview">
-      <div className="xp-line"><span className="level-badge">04</span><div><b>Steady progress</b><small>Illustrative progression only</small></div><strong>620 <small>XP</small></strong></div><div className="bar-track"><i style={{ width: '62%' }} /></div>
-      <span className="disclaimer">XP does not affect your records.</span>
-    </WidgetHeader>;
-    case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Optional preview">
-      <div className="quest-line"><span className="quest-icon"><Check size={15} /></span><span><b>Show up for today</b><small>Complete one small task</small></span><ChevronUp size={16} /></div><span className="disclaimer">Example quest · progression is not connected</span>
-    </WidgetHeader>;
+    case 'academic': return <WidgetHeader icon={<BookOpen />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Academic overview is unavailable until real academic records exist.</p></WidgetHeader>;
+    case 'weekly': return <WeeklyProgressWidget weeklyTasks={weeklyTasks} todayKey={todayKey} dragHandle={dragHandle} />;
+    case 'projectOverview': return <ProjectOverviewWidget projects={data.projects} tasks={tasks ?? data.tasks} dragHandle={dragHandle} />;
+    case 'habitConsistency': return <HabitConsistencyWidget habits={data.habits} schedules={data.habitSchedules} logs={data.habitLogs} todayKey={todayKey} dragHandle={dragHandle} />;
+    case 'stats': return <WidgetHeader icon={<TrendingUp />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Key statistics are no longer shown because their counts duplicate your daily overview.</p></WidgetHeader>;
+    case 'xp': return <WidgetHeader icon={<Sparkles />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Progression is optional and unavailable until connected to real records.</p></WidgetHeader>;
+    case 'quests': return <WidgetHeader icon={<Target />} title={title} detail="Unavailable" dragHandle={dragHandle}><p className="widget-empty">Quests are unavailable until connected to real records.</p></WidgetHeader>;
+    case 'dailyPlan': return <WidgetHeader icon={<BookOpen />} title={title} detail="Daily tasks" dragHandle={dragHandle}><p className="widget-empty">Daily plan is active on your dashboard.</p></WidgetHeader>;
+    case 'calendarCompact': return <WidgetHeader icon={<Clock3 />} title={title} detail="Monthly view" dragHandle={dragHandle}><p className="widget-empty">Calendar preview is active.</p></WidgetHeader>;
+    case 'upNext': return <WidgetHeader icon={<Clock3 />} title={title} detail="Upcoming activities" dragHandle={dragHandle}><p className="widget-empty">Up next activities.</p></WidgetHeader>;
+    case 'quickNote':
+    case 'stickyNote':
+    case 'checklist': return <WidgetHeader icon={<BookOpen />} title={title} detail="Personal Note" dragHandle={dragHandle}><p className="widget-empty">Personal content active on your dashboard.</p></WidgetHeader>;
   }
 }
 
-function WidgetHeader({ icon, title, detail, children }: { icon: ReactNode; title: string; detail: string; children: ReactNode }) {
-  return <><header className="widget-header"><div className="widget-title-icon">{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
-}
-function openSummary(scheduled: number, completed: number, overdue: number, undated: number, doneHabits: number, habitCount: number) {
-  const taskSummary = `${scheduled} planned today, ${completed} complete, ${overdue} overdue, ${undated} without a due date`;
-  if (!scheduled && !habitCount) return `Start with one small step. ${taskSummary}.`;
-  if (!scheduled && doneHabits >= habitCount) return `You have checked in on your habits. ${taskSummary}.`;
-  return `${taskSummary}. ${Math.max(0, habitCount - doneHabits)} habit check-ins left.`;
+function WidgetHeader({ icon, title, detail, dragHandle, children }: { icon: ReactNode; title: string; detail: string; dragHandle?: ReactNode; children: ReactNode }) {
+  return <><header className="widget-header"><div className="widget-title-icon">{dragHandle}{icon}<h2>{title}</h2></div><span>{detail}</span></header><div className="widget-body">{children}</div></>;
 }

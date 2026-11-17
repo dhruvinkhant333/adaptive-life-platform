@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+const responsiveWidths = [320, 375, 390, 768, 1280, 1440];
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
@@ -60,6 +62,79 @@ test('mobile Discover opens the module hub and More opens secondary destinations
   await expect(page.getByRole('heading', { name: 'More for your workspace' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Settings & customization/ })).toBeVisible();
 });
+
+test('desktop Calendar navigation, Quick capture naming, and daily task region remain distinct', async ({ page }) => {
+  const desktopCalendarLink = page.locator('.sidebar').getByRole('link', { name: 'Calendar', exact: true });
+  if ((page.viewportSize()?.width ?? 0) >= 768) await expect(desktopCalendarLink).toBeVisible();
+  const quickCapture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+  await expect(quickCapture).toBeVisible();
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+  await expect(dialog.getByRole('textbox', { name: 'Task title', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+  await quickCapture.fill('One daily task');
+  await quickCapture.press('Enter');
+  const todayTasks = page.getByRole('region', { name: 'Today’s tasks' });
+  await expect(todayTasks.getByRole('link', { name: /^One daily task/ })).toBeVisible();
+  const upNext = page.locator('.alp-up-next-card');
+  await expect(upNext.getByText('One daily task', { exact: true })).toHaveCount(0);
+  await expect(upNext).toContainText('No personal events scheduled this month.');
+  await expect(upNext.getByRole('link', { name: /Calendar/ })).toHaveAttribute('href', /\/plan\/calendar/);
+
+  if ((page.viewportSize()?.width ?? 0) >= 768) await desktopCalendarLink.click();
+  else await page.goto('/plan/calendar');
+  await expect(page).toHaveURL(/\/plan\/calendar/);
+  await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
+});
+
+for (const width of responsiveWidths) {
+  test(`Today workspace remains usable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    if (width <= 640) {
+      const nav = page.getByRole('navigation', { name: 'Mobile navigation' });
+      await expect(nav.getByRole('link', { name: 'Today' })).toBeVisible();
+    } else {
+      const nav = page.getByRole('complementary', { name: 'Main navigation' });
+      await expect(nav).toBeVisible();
+      await expect(nav.getByRole('link', { name: 'Today', exact: true })).toBeVisible();
+    }
+
+    const searchAction = page.getByRole('button', { name: 'Search (Control K)' });
+    await expect(searchAction).toBeVisible();
+    await expect(searchAction).toBeEnabled();
+    await searchAction.click();
+    await expect(page.getByRole('combobox', { name: 'Search your workspace' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const quickAdd = page.getByRole('button', { name: 'Quick Add task' });
+    await expect(quickAdd).toBeVisible();
+    await expect(quickAdd).toBeEnabled();
+    await quickAdd.click();
+    const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+    await expect(dialog.getByRole('textbox', { name: 'Task title', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+    const taskRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+    await expect(taskRegion).toBeVisible();
+    const capture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+    await expect(capture).toBeVisible();
+    await expect(capture).toBeEnabled();
+
+    const sideWidgets = page.locator('.alp-mini-calendar, .alp-focus-card');
+    await expect(sideWidgets).toHaveCount(2);
+    const containment = await sideWidgets.evaluateAll((elements) => elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      const parent = element.parentElement!.getBoundingClientRect();
+      return { left: box.left >= parent.left - 1, right: box.right <= parent.right + 1, width: element.scrollWidth <= element.clientWidth + 1 };
+    }));
+    expect(containment).toEqual([{ left: true, right: true, width: true }, { left: true, right: true, width: true }]);
+  });
+}
 
 test('search stays usable as results update and appearance persists after reload', async ({ page }) => {
   await page.keyboard.press('Control+k');
@@ -185,6 +260,156 @@ test('global tasks remain optional, completed tasks are reviewable, and deletion
   await expect(page.getByRole('button', { name: 'Reopen Unassigned task' })).toBeVisible();
 });
 
+test('Today keeps focus markers inside the same task list and shares them across presets', async ({ page }) => {
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    await page.getByLabel('Task title').fill(title);
+    await page.getByLabel('Due date Optional').fill(today);
+    await page.getByRole('button', { name: 'Create task' }).click();
+    await expect(page.getByText('Task created successfully.')).toBeVisible();
+  }
+
+  const todayTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+  await expect(todayTasks).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Today’s Focus' })).toHaveCount(0);
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await expect(todayTasks.getByRole('link', { name: title })).toBeVisible();
+    const marker = todayTasks.getByRole('button', { name: `Mark ${title} as focus` });
+    await marker.click();
+    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  await page.getByLabel('Experience preset').selectOption('analyst');
+  await page.reload();
+  const restoredTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+  for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
+    await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
+    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+  }
+  await restoredTasks.getByRole('button', { name: 'Remove Focus A from focus' }).click();
+  await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
+});
+
+test('non-today Focus controls cannot alter today’s existing marker', async ({ page }) => {
+  const dates = await page.evaluate(() => {
+    const format = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowLabel = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${format(tomorrow)}T12:00:00`));
+    return { today: format(today), tomorrow: format(tomorrow), tomorrowLabel };
+  });
+  const addTask = async (title: string, dueDate: string) => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quick Add task' });
+    await dialog.getByLabel('Task title', { exact: true }).fill(title);
+    await dialog.getByLabel('Due date Optional').fill(dueDate);
+    await dialog.getByRole('button', { name: 'Create task' }).click();
+    await expect(dialog).not.toBeVisible();
+  };
+  await addTask('Today focus stays selected', dates.today);
+  await addTask('Future task cannot be focused', dates.tomorrow);
+
+  const todayRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
+  await todayRegion.getByRole('button', { name: 'Mark Today focus stays selected as focus', exact: true }).click();
+  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true });
+  await expect(todayMarker).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
+  const otherDateRegion = page.getByRole('region', { name: 'Daily plan', exact: true });
+  await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
+  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Mark Future task cannot be focused as focus', exact: true });
+  await expect(disabledMarker).toBeDisabled();
+  await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
+  await disabledMarker.dispatchEvent('click');
+
+  await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
+  const openQuickAdd = async () => {
+    await page.getByRole('button', { name: 'Quick Add task' }).click();
+    return page.getByRole('dialog', { name: 'Quick Add task' });
+  };
+
+  let dialog = await openQuickAdd();
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(dialog).not.toBeVisible();
+
+  dialog = await openQuickAdd();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+
+  dialog = await openQuickAdd();
+  await page.mouse.click(1, 1);
+  await expect(dialog).not.toBeVisible();
+
+  for (const title of ['Repeated Quick Add A', 'Repeated Quick Add B']) {
+    dialog = await openQuickAdd();
+    await dialog.getByLabel('Task title').fill(title);
+    await dialog.getByRole('button', { name: 'Create task' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Task created successfully.');
+  }
+  await page.goto('/plan');
+  const allTasks = page.locator('.full-task-list');
+  await expect(allTasks.getByText('Repeated Quick Add A', { exact: true })).toBeVisible();
+  await expect(allTasks.getByText('Repeated Quick Add B', { exact: true })).toBeVisible();
+});
+
+test('task details show current timestamps and Focus setup controls align responsively', async ({ page }) => {
+  await expect(page.getByRole('progressbar', { name: 'Today’s task completion' })).toHaveCount(0);
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  await page.getByRole('button', { name: 'Quick Add task' }).click();
+  await page.getByLabel('Task title').fill('Timestamp task');
+  await page.getByLabel('Due date Optional').fill(today);
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect(page.getByText('Task created successfully.')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Timestamp task' }).click();
+  await expect(page).toHaveURL(/\/plan\/task\//);
+  await expect(page.getByRole('dialog', { name: 'Edit task' })).toHaveCount(0);
+  const activity = page.getByRole('region', { name: 'Task activity' });
+  await expect(activity.getByText('Created')).toBeVisible();
+  await expect(activity.getByText('Last updated')).toBeVisible();
+  await page.getByRole('button', { name: 'Complete Timestamp task' }).click();
+  const reopen = page.getByRole('button', { name: 'Reopen Timestamp task' });
+  await expect(reopen).toBeVisible();
+  await expect(activity.getByText('Completed')).toBeVisible();
+  await reopen.click();
+  await expect(activity.getByText('Completed')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Complete Timestamp task' })).toBeVisible();
+  await page.getByRole('button', { name: 'Complete Timestamp task' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen Timestamp task' })).toBeVisible();
+  await expect(activity.getByText('Completed')).toBeVisible();
+
+  await page.goto('/focus');
+  await expect(page.getByRole('heading', { name: 'One thing at a time.' })).toBeVisible();
+  const duration = page.getByLabel('Session length');
+  const taskLink = page.getByLabel('Link a task');
+  // Normalize the starting viewport: mobile-chromium starts narrow, but this assertion is for desktop.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const desktopDuration = await duration.boundingBox();
+  const desktopTask = await taskLink.boundingBox();
+  expect(desktopDuration).not.toBeNull();
+  expect(desktopTask).not.toBeNull();
+  expect(Math.abs(desktopDuration!.y - desktopTask!.y)).toBeLessThan(4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileDuration = await duration.boundingBox();
+  const mobileTask = await taskLink.boundingBox();
+  expect(mobileDuration).not.toBeNull();
+  expect(mobileTask).not.toBeNull();
+  expect(mobileTask!.y).toBeGreaterThan(mobileDuration!.y);
+});
+
 test('desktop and tablet navigation provide access to Projects', async ({ page }) => {
   const sidebar = page.getByRole('complementary', { name: 'Main navigation' });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -273,7 +498,7 @@ test('capture an Inbox task, organize it into a project, and see it on Today', a
   await page.getByRole('button', { name: 'Add to plan' }).click();
   await expect(page.getByRole('status')).toContainText('Task added to your plan.');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Today’s plan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Today's tasks" })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Plan a review session' })).toBeVisible();
 });
 
@@ -303,7 +528,16 @@ test('Upcoming shows future work and overdue tasks can be rescheduled', async ({
 
   await page.goto('/plan/upcoming');
   await expect(page.getByText('Future responsibility')).toBeVisible();
-  await expect(page.getByText('This week')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next 7 days' })).toBeVisible();
+  const rollingDates = await page.locator('.weekly-agenda-day time').evaluateAll((nodes) => nodes.map((node) => (node as HTMLTimeElement).dateTime));
+  const expectedDates = await page.evaluate(() => Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setDate(date.getDate() + index);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }));
+  expect(rollingDates).toEqual(expectedDates);
+  await expect(page.locator('.weekly-agenda-day').filter({ has: page.locator(`time[datetime="${dates.future}"]`) })).toContainText('1 open · 0 done');
   await page.goto('/plan/overdue');
   await expect(page.getByText('Reschedule this responsibility')).toBeVisible();
   await expect(page.getByText('1 day late')).toBeVisible();
@@ -343,6 +577,9 @@ test('task filters and sorting combine, and search opens task details and projec
   await page.getByRole('combobox', { name: 'Search your workspace' }).fill('searchable detail');
   await page.getByRole('option', { name: /Filter Zebra/ }).click();
   await expect(page).toHaveURL(/\/plan\/task\/.+/);
+  await expect(page.getByRole('heading', { name: 'Filter Zebra' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Edit task' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit Filter Zebra' }).click();
   await expect(page.getByRole('dialog', { name: 'Edit task' })).toBeVisible();
   await page.keyboard.press('Escape');
 
@@ -471,4 +708,124 @@ test('Show completed preferences persist independently for each planning context
   await page.reload();
   await expect(page.getByLabel('Show completed')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Reopen Completed project A task' })).toBeVisible();
+});
+
+test('create, check in, edit schedules, archive, restore, and persist habits', async ({ page }) => {
+  await page.goto('/habits');
+  await expect(page.getByRole('heading', { name: 'Active habits' })).toBeVisible();
+  const weekdays = await page.evaluate(() => (new Date().getDay() + 6) % 7 + 1);
+  const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  await page.getByLabel('Habit name').fill('Phase 2 habit');
+  await page.getByLabel('Description Optional').fill('A habit used for the management journey');
+  await page.getByLabel('Schedule type').selectOption('selectedWeekdays');
+  for (let weekday = 1; weekday <= 7; weekday++) {
+    const control = page.getByLabel(weekdayNames[weekday - 1], { exact: true });
+    if (weekday === weekdays) await control.check();
+    else if (await control.isChecked()) await control.uncheck();
+  }
+  await page.getByRole('button', { name: 'Create habit' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit created.');
+  const checkIn = page.getByRole('button', { name: 'Complete Phase 2 habit today' });
+  await expect(checkIn).toBeVisible();
+  await checkIn.click();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit today' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Phase 2 habit today' }).click();
+  await page.getByRole('button', { name: 'Complete Phase 2 habit today' }).click();
+
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  const detailsDialog = page.getByRole('dialog', { name: 'Edit Phase 2 habit details' });
+  await detailsDialog.getByLabel('Habit name').fill('Phase 2 habit updated');
+  await detailsDialog.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit details saved.');
+
+  const tomorrow = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  });
+  await page.getByRole('button', { name: 'Edit schedule' }).click();
+  const scheduleDialog = page.getByRole('dialog', { name: 'Edit Phase 2 habit updated schedule' });
+  await scheduleDialog.getByLabel('Schedule type').selectOption('weeklyTarget');
+  await scheduleDialog.getByLabel('Check-ins per calendar week').selectOption('3');
+  await scheduleDialog.getByLabel('Effective date').fill(tomorrow);
+  await scheduleDialog.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(page.getByRole('status')).toContainText(`Schedule change saved for ${tomorrow}.`);
+  await expect(page.getByText(`Starts ${tomorrow}: 3 check-ins per week`)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  const archiveDialog = page.getByRole('dialog', { name: 'Archive Phase 2 habit updated?' });
+  await archiveDialog.getByRole('button', { name: 'Archive habit' }).click();
+  await expect(page.getByRole('button', { name: 'Complete Phase 2 habit updated today' })).not.toBeVisible();
+  await page.locator('details.archived-habits > summary').click();
+  await expect(page.getByText('Phase 2 habit updated', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit updated today' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Undo Phase 2 habit updated today' })).toBeVisible();
+  await expect(page.getByText(`Starts ${tomorrow}: 3 check-ins per week`)).toBeVisible();
+});
+
+test('edit one queued future habit schedule without changing later schedule periods', async ({ page }) => {
+  const futureDate = (offset: number) => page.evaluate((days) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }, offset);
+  const firstDate = await futureDate(2);
+  const laterDate = await futureDate(6);
+
+  await page.goto('/habits');
+  await page.getByLabel('Habit name').fill('Future schedule editing');
+  await page.getByLabel('Schedule type').selectOption('weeklyTarget');
+  await page.getByLabel('Check-ins per calendar week').selectOption('3');
+  await page.getByRole('button', { name: 'Create habit' }).click();
+  await expect(page.getByRole('status')).toContainText('Habit created.');
+  const todayKey = await page.evaluate(() => {
+    const date = new Date();
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  });
+  const indicators = page.getByRole('group', {
+    name: 'Weekly date indicators for Future schedule editing; each day identifies fixed schedule days, flexible check-in opportunities, and recorded check-ins',
+  }).getByRole('img');
+  await expect(indicators).toHaveCount(7);
+  for (let index = 0; index < 7; index++) {
+    const indicator = indicators.nth(index);
+    const label = await indicator.getAttribute('aria-label');
+    const indicatorDate = label?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    expect(indicatorDate).toBeTruthy();
+    expect(label).toContain(indicatorDate && indicatorDate < todayKey
+      ? 'Before schedule began; not scheduled'
+      : 'flexible check-in opportunity');
+    await expect(indicator).not.toHaveAttribute('aria-label', /fixed scheduled day/);
+  }
+  await page.getByRole('button', { name: 'Complete Future schedule editing today' }).click();
+  await expect(page.getByRole('img', { name: new RegExp(`${todayKey}: flexible check-in opportunity; check-in recorded`) })).toBeVisible();
+
+  const queueChange = async (date: string, target: string) => {
+    await page.getByRole('button', { name: 'Edit schedule' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit Future schedule editing schedule' });
+    await dialog.getByLabel('Schedule type').selectOption('weeklyTarget');
+    await dialog.getByLabel('Check-ins per calendar week').selectOption(target);
+    await dialog.getByLabel('Effective date').fill(date);
+    await dialog.getByRole('button', { name: 'Save schedule' }).click();
+  };
+  await queueChange(firstDate, '3');
+  await queueChange(laterDate, '5');
+  const activeHabit = page.locator('.habit-management');
+  await expect(activeHabit.getByText(`Starts ${firstDate}: 3 check-ins per week`)).toBeVisible();
+  await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
+
+  await page.getByRole('button', { name: `Edit this change for ${firstDate}` }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit Future schedule editing schedule' });
+  await expect(editDialog.getByLabel('Effective date')).toHaveValue(firstDate);
+  await expect(editDialog.getByLabel('Check-ins per calendar week')).toHaveValue('3');
+  await expect(editDialog.getByText(/replaces that scheduled rule/)).toBeVisible();
+  await editDialog.getByLabel('Check-ins per calendar week').selectOption('4');
+  await editDialog.getByRole('button', { name: 'Save schedule' }).click();
+
+  await expect(page.getByRole('status')).toContainText(`Scheduled rule replaced for ${firstDate}.`);
+  await expect(activeHabit.getByText(`Starts ${firstDate}: 4 check-ins per week`)).toBeVisible();
+  await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
 });

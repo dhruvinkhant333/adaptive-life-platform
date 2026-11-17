@@ -43,7 +43,7 @@ export function TaskWorkspaceList({ tasks, projects, data, notify, projectId, co
   const done = useMemo(() => tasks.filter((task) => task.status === 'done').length, [tasks]);
   const filtered = useMemo(() => filterAndSortTasks(tasks, filters, sort), [tasks, filters, sort]);
   const visible = useMemo(() => filtered.filter((task) =>
-    showCompleted || task.status === 'open' || (forceShowCompleted && task.id === editTaskId),
+    showCompleted || task.status === 'open' || forceShowCompleted,
   ), [editTaskId, filtered, forceShowCompleted, showCompleted]);
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const groups = useMemo(() => {

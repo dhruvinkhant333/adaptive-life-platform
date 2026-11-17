@@ -1,5 +1,7 @@
 import Dexie, { type Table } from 'dexie';
-import type { FocusSession, Habit, HabitLog, Layout, Preferences, Project, Task } from './schemas';
+import { DateKeySchema, HabitSchema, type FocusSession, type Habit, type HabitLog, type HabitSchedule, type Layout, type NoteRecord, type PersonalEvent, type Preferences, type Project, type Routine, type RoutineItem, type Task } from './schemas';
+import { toDateKey } from '../utils/dates';
+import { legacyHabitSchedule } from '../utils/habitSchedules';
 
 /**
  * Migration strategy: never edit a released version. To change a schema, add
@@ -14,6 +16,11 @@ export class AppDB extends Dexie {
   preferences!: Table<Preferences, string>;
   layouts!: Table<Layout, string>;
   projects!: Table<Project, string>;
+  habitSchedules!: Table<HabitSchedule, string>;
+  routines!: Table<Routine, string>;
+  routineItems!: Table<RoutineItem, string>;
+  personalEvents!: Table<PersonalEvent, string>;
+  notes!: Table<NoteRecord, string>;
 
   constructor(name = 'adaptive-life') {
     super(name);
@@ -80,5 +87,66 @@ export class AppDB extends Dexie {
         preferences.showCompletedTasks ??= false;
       }),
     );
+    this.version(6).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+    }).upgrade(async (transaction) => {
+      const habitTable = transaction.table('habits');
+      const logTable = transaction.table('habitLogs');
+      const scheduleTable = transaction.table('habitSchedules');
+      const [habits, logs] = await Promise.all([habitTable.toArray(), logTable.toArray()]);
+      const logsByHabit = new Map<string, string[]>();
+      for (const log of logs as Array<{ habitId: string; date: string }>) {
+        const dates = logsByHabit.get(log.habitId) ?? [];
+        dates.push(DateKeySchema.parse(log.date));
+        logsByHabit.set(log.habitId, dates);
+      }
+      const schedules = (habits as Array<Record<string, unknown>>).map((row) => {
+        const habit = HabitSchema.parse(row);
+        const dates = logsByHabit.get(habit.id) ?? [];
+        const effectiveFrom = dates.sort()[0] ?? DateKeySchema.parse(toDateKey(habit.createdAt));
+        return legacyHabitSchedule(habit, effectiveFrom);
+      });
+      await habitTable.toCollection().modify((habit: Record<string, unknown>) => {
+        habit.description ??= '';
+        habit.updatedAt ??= habit.createdAt;
+      });
+      if (schedules.length) await scheduleTable.bulkAdd(schedules);
+    });
+    this.version(7).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+    });
+    this.version(8).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+      notes: 'id, type, pinned, color, createdAt, updatedAt, [type+updatedAt], [type+pinned]',
+    });
   }
 }

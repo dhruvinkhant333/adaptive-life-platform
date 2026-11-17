@@ -1,8 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useTaskStore } from '../app/providers/services';
 import type { AppData } from '../app/types';
+import { PageHeader } from '../components/PageHeader';
 import { TaskWorkspaceList } from './TaskWorkspaceList';
 import { TaskInputSchema } from '../data/schemas';
 import { toDateKey } from '../utils/dates';
@@ -55,7 +56,7 @@ export function UpcomingPage({ data, notify }: PlanningPageProps) {
     <PlanningHeader title="Upcoming" detail="See what is scheduled ahead. Dates stay optional." />
     <PlanningNavigation />
     <div className="weekly-agenda panel">
-      <div className="panel-heading"><div><h2>This week</h2><p>A flexible seven-day look at due dates and start dates.</p></div><b>{agenda.reduce((sum, day) => sum + day.open, 0)} open · {agenda.reduce((sum, day) => sum + day.completed, 0)} done</b></div>
+      <div className="panel-heading"><div><h2>Next 7 days</h2><p>A rolling seven-day look at due dates and start dates.</p></div><b>{agenda.reduce((sum, day) => sum + day.open, 0)} open · {agenda.reduce((sum, day) => sum + day.completed, 0)} done</b></div>
       <div className="weekly-agenda-days">{agenda.map((day) => <div className="weekly-agenda-day" key={day.date}>
         <time dateTime={day.date}>{new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' }).format(new Date(`${day.date}T12:00:00`))}</time>
         <span>{day.open} open · {day.completed} done</span>
@@ -86,16 +87,41 @@ export function TaskDetailPage({ data, notify }: PlanningPageProps) {
   return <section className="page">
     <div className="project-detail-back"><Link to={task.planningStatus === 'inbox' ? '/plan/inbox' : '/plan'}>Back to {task.planningStatus === 'inbox' ? 'Inbox' : 'Plan'}</Link></div>
     <PlanningHeader title={task.title} detail="Task details" />
-    <TaskWorkspaceList key={task.id} tasks={[task]} projects={data.projects} data={data} notify={notify} completedContext="allTasks" initialPlanningStatus="all" forceShowCompleted editTaskId={task.id} />
+    <section className="panel task-activity" aria-label="Task activity">
+      <p><b>Created</b> <time dateTime={new Date(task.createdAt).toISOString()}>{formatTaskTimestamp(task.createdAt)}</time></p>
+      <p><b>Last updated</b> <time dateTime={new Date(task.updatedAt).toISOString()}>{formatTaskTimestamp(task.updatedAt)}</time></p>
+      {task.status === 'done' && task.completedAt !== null && <p><b>Completed</b> <time dateTime={new Date(task.completedAt).toISOString()}>{formatTaskTimestamp(task.completedAt)}</time></p>}
+    </section>
+    <TaskWorkspaceList key={task.id} tasks={[task]} projects={data.projects} data={data} notify={notify} completedContext="allTasks" initialPlanningStatus="all" forceShowCompleted />
   </section>;
 }
 
-function PlanningHeader({ title, detail }: { title: string; detail: string }) {
-  return <div className="page-heading"><div><p className="eyebrow">PLAN & ORGANIZE</p><h1>{title}</h1><p className="subheading">{detail}</p></div></div>;
+function formatTaskTimestamp(timestamp: number): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
+}
+
+function PlanningHeader({ title, detail, actions }: { title: string; detail: string; actions?: ReactNode }) {
+  return <PageHeader eyebrow="PLAN & ORGANIZE" title={title} subtitle={detail} actions={actions} />;
 }
 
 export function PlanningNavigation() {
-  return <nav className="planning-tabs" aria-label="Planning views">
-    <NavLink to="/plan/inbox" end>Inbox</NavLink><NavLink to="/plan" end>All tasks</NavLink><NavLink to="/plan/upcoming" end>Upcoming</NavLink><NavLink to="/plan/overdue" end>Overdue</NavLink><NavLink to="/plan/projects">Projects</NavLink>
+  const navRef = useRef<HTMLElement>(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const activeEl = nav.querySelector<HTMLElement>('a.active');
+    if (activeEl) {
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      if (activeRect.left < navRect.left || activeRect.right > navRect.right) {
+        activeEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }, [location.pathname]);
+
+  return <nav ref={navRef} className="planning-tabs" aria-label="Planning views">
+    <NavLink to="/plan/inbox" end>Inbox</NavLink><NavLink to="/plan" end>All tasks</NavLink><NavLink to="/plan/upcoming" end>Upcoming</NavLink><NavLink to="/plan/overdue" end>Overdue</NavLink><NavLink to="/plan/projects">Projects</NavLink><NavLink to="/plan/calendar">Calendar</NavLink>
   </nav>;
 }

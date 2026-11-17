@@ -1,10 +1,10 @@
-# Adaptive Life Platform v0.3 development
+# Adaptive Life Platform v0.4 development
 
 A responsive, local-first life-management prototype built with React, TypeScript, Vite, Tailwind CSS, Zustand, Dexie/IndexedDB, Zod, React Router and Lucide.
 
 ## Requirements
 
-- Node.js 22.12+ on the 22.x line (recommended and used in CI), 24.x, or 26+ (the locked Vitest version's supported lines)
+- Node.js 22.13.0+ on the 22.x line (recommended and used in CI for ESLint 10 compatibility), 24.x, or 26+ (the locked Vitest version's supported lines)
 - npm 10 or newer
 - A modern browser with IndexedDB support
 
@@ -43,14 +43,15 @@ The browser suite starts its own Vite server on `127.0.0.1:4173`.
 - Task create, complete/reopen, edit, subtask check-off, delete and undo; task records are stored in IndexedDB.
 - Explicit Inbox capture, organization into the plan, and date-based Today, Upcoming, Overdue and weekly agenda views.
 - Combined task filters and sorting, including project, priority, category, tags, status, planning state and due-date range.
-- Habit creation and daily check-ins with weekly targets and dated, reversible completion history.
+- Habit creation and management with daily, selected-weekday, or weekly-target schedules, schedule-aware check-ins and weekly progress, metadata/schedule editing, and archive/restore with preserved history.
+- Optional flexible or ordered routines that reference shared habits without duplicating habit records or check-ins.
 - Timestamp-based focus timer with pause/resume/reset, recovery after reload and completed session history. Timer elapsed time does not claim that a person concentrated.
 - Global search with `Ctrl+K` / `Cmd+K`, grouped results, keyboard navigation and Escape dismissal.
 - Quick Add dialog, Discover module hub, More navigation and local preference controls.
 - Dark, light and system themes; accent colours; density; font scaling; reduced motion; module visibility.
 - Date-correct planning progress, including start-date scheduling, overdue and undated tasks.
-- Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting; backup versions 1 and 2 remain importable.
-- Focus sessions can optionally link to tasks; existing IndexedDB data migrates through schema version 5 without changing task IDs.
+- Versioned local JSON export/import with validation, preview, append-only duplicate handling and active-timer conflict reporting; backup versions 1 through 5 remain importable.
+- Focus sessions can optionally link to tasks; existing IndexedDB data migrates through schema version 7 without changing task, habit or log IDs. Personal events are stored locally with inclusive date ranges, validated time-zone-aware timed records, and on-demand yearly birthday/anniversary occurrences; reminders are preferences only and do not send notifications.
 - Plus Jakarta Sans and Lucide assets are bundled locally. No font or icon CDN is used.
 
 ## Data and privacy

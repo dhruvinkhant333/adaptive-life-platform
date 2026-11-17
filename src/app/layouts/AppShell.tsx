@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
-import { AlarmClock, Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, Inbox, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, House, Inbox, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTaskStore } from '../providers/services';
 import type { AppData } from '../types';
@@ -11,8 +11,8 @@ import { SearchDialog } from '../../features/global-search/SearchDialog';
 
 interface AppShellProps { data: AppData; onDismissError(): void }
 
-const NAV_ICONS: Record<(typeof DESKTOP_NAV)[number]['id'], LucideIcon> = { today: CalendarDays, plan: CheckSquare, habits: Flame, focus: Timer, discover: Compass };
-const Dashboard = lazy(() => import('../../modules/dashboard/Dashboard').then((module) => ({ default: module.Dashboard })));
+const NAV_ICONS: Record<(typeof DESKTOP_NAV)[number]['id'], LucideIcon> = { today: House, plan: CheckSquare, calendar: CalendarDays, habits: Flame, focus: Timer, discover: Compass };
+const Dashboard = lazy(() => import('../../modules/dashboard/AdaptiveDashboard').then((module) => ({ default: module.Dashboard })));
 const DiscoverPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.DiscoverPage })));
 const MorePage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.MorePage })));
 const PreviewPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.PreviewPage })));
@@ -25,6 +25,7 @@ const InboxPage = lazy(() => import('../../modules/PlanningPages').then((module)
 const UpcomingPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.UpcomingPage })));
 const OverduePage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.OverduePage })));
 const TaskDetailPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.TaskDetailPage })));
+const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })));
 
 export function AppShell({ data, onDismissError }: AppShellProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -43,7 +44,8 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       : location.pathname.startsWith('/plan/inbox') ? 'Inbox'
         : location.pathname.startsWith('/plan/upcoming') ? 'Upcoming'
           : location.pathname.startsWith('/plan/overdue') ? 'Overdue'
-            : location.pathname.startsWith('/plan/task/') ? 'Task details'
+              : location.pathname.startsWith('/plan/task/') ? 'Task details'
+                : location.pathname.startsWith('/plan/calendar') ? 'Calendar'
               : MODULES.find((item) => item.path === location.pathname)?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Adaptive Life');
   const notify = (message: string) => {
     setToast(message);
@@ -86,7 +88,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       <div className="nav-caption">WORKSPACE</div>
       <nav className="primary-nav">{visibleNav.map((item) => {
         const Icon = NAV_ICONS[item.id];
-        return <Fragment key={item.path}><NavLink to={item.path} end={item.path === '/'} aria-label={item.label} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
+        return <Fragment key={item.path}><NavLink to={item.path} end={item.path === '/' || item.path === '/plan'} aria-label={item.label} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}>
           <span className={`nav-glyph glyph-${item.id}`} aria-hidden="true"><Icon size={18} /></span><span>{item.label}</span>{item.path === '/plan' && tasks.filter((task) => task.status === 'open').length > 0 && <small className="nav-count">{tasks.filter((task) => task.status === 'open').length}</small>}
         </NavLink>{item.id === 'plan' && <>
           <NavLink to="/plan/inbox" end aria-label="Inbox" title="Inbox" className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'active' : ''}`} onClick={() => setMenuOpen(false)}><span className="nav-glyph"><Inbox size={17} /></span><span>Inbox</span></NavLink>
@@ -123,6 +125,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
           <Route path="/plan/task/:taskId" element={<TaskDetailPage data={data} notify={notify} />} />
           <Route path="/plan/projects" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
           <Route path="/plan/projects/:projectId" element={<ProjectsPage data={data} onQuickAdd={(projectId) => openQuickAdd(projectId)} notify={notify} />} />
+          <Route path="/plan/calendar" element={<CalendarPage data={data} />} />
           <Route path="/habits" element={<HabitsPage data={data} />} />
           <Route path="/focus" element={<FocusPage data={data} />} />
           <Route path="/discover" element={<DiscoverPage data={data} />} />

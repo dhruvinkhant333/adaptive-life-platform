@@ -18,8 +18,10 @@ describe('tasks', () => {
     await store.getState().toggle(t.id);
     expect(store.getState().tasks[0].status).toBe('done');
     expect(store.getState().tasks[0].completedAt).not.toBeNull();
+    expect(store.getState().tasks[0].updatedAt).toBeGreaterThanOrEqual(t.updatedAt);
     await store.getState().toggle(t.id);
     expect(store.getState().tasks[0].status).toBe('open');
+    expect(store.getState().tasks[0].completedAt).toBeNull();
     await store.getState().toggleSubtask(t.id, t.subtasks[0].id);
     expect(store.getState().tasks[0].subtasks[0].done).toBe(true);
     await store.getState().edit(t.id, { title: 'Revise unit 4', dueDate: '2026-11-10' });
@@ -80,6 +82,7 @@ describe('persistence across reload', () => {
     };
     const parsed = PreferencesSchema.parse(oldPreferences);
     expect(parsed.showCompletedByContext).toEqual({});
+    expect(parsed.todayFocus).toBeNull();
     expect(showCompletedForContext(parsed, 'allTasks')).toBe(true);
     expect(showCompletedForContext(parsed, 'project:one')).toBe(true);
     const projectOff = PreferencesSchema.parse({
@@ -97,5 +100,17 @@ describe('persistence across reload', () => {
     const again = createRepositories(new AppDB(name));
     expect((await again.tasks.list()).map((t) => t.title)).toEqual(['Survive reload']);
     expect(await again.preferences.get()).toMatchObject({ theme: 'light', accent: '#22C55E', preset: 'balanced', showCompletedTasks: true });
+  });
+
+  it('persists date-scoped focus task IDs globally across preset changes and reloads', async () => {
+    const { name, db, repos } = fresh();
+    await repos.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['task-a', 'task-b'] } });
+    await repos.preferences.save({ preset: 'analyst' });
+    db.close();
+    const reloaded = createRepositories(new AppDB(name));
+    expect(await reloaded.preferences.get()).toMatchObject({ preset: 'analyst', todayFocus: { date: '2026-11-09', taskIds: ['task-a', 'task-b'] } });
+    await reloaded.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } });
+    expect(await reloaded.preferences.get()).toMatchObject({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'c', 'd'] } });
+    await expect(reloaded.preferences.save({ todayFocus: { date: '2026-11-09', taskIds: ['a', 'b', 'a', 'd'] } })).rejects.toThrow();
   });
 });

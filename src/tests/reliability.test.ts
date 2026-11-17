@@ -41,7 +41,8 @@ describe('daily task progress', () => {
     expect(summary.completedScheduledToday.map((item) => item.id)).toEqual(['today-done']);
     expect(summary.completedToday.map((item) => item.id)).toEqual(['today-done', 'done-unplanned']);
     expect(summary.overdue.map((item) => item.id)).toEqual(['overdue']);
-    expect(summary.withoutDueDate.map((item) => item.id)).toEqual(['undated', 'done-unplanned']);
+    expect(summary.withoutDueDate.map((item) => item.id)).toEqual(['undated']);
+    expect(summary.withoutAnyDates.map((item) => item.id)).toEqual(['undated']);
     expect(summary.percentage).toBe(50);
     expect(dailyTaskProgress([task('undated-only', null, 'open')], today).percentage).toBe(0);
   });
@@ -80,7 +81,10 @@ describe('local JSON backup', () => {
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     await source.preferences.save({ theme: 'light', preset: 'academic', showCompletedTasks: true, showCompletedByContext: { allTasks: true } });
     const backup = await source.backup.exportData();
-    expect(BackupFileSchema.parse(backup)).toMatchObject({ format: 'adaptive-life-platform-backup', version: 5 });
+    expect(BackupFileSchema.parse(backup)).toMatchObject({
+      format: 'adaptive-life-platform-backup', version: 8,
+      data: { habitSchedules: [expect.objectContaining({ habitId: habit.id, type: 'daily' })] },
+    });
     expect(backup.data.tasks[0].title).toBe('Backup task');
 
     const target = createRepositories(new AppDB(`backup-target-${Math.random()}`));
