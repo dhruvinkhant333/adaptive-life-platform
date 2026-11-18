@@ -18,6 +18,7 @@ import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, l
 import { personalEventOccursWithin } from '../../utils/personalEvents';
 import { deriveCanonicalLayout } from '../../utils/layoutEngine';
 import type { Repositories } from './types';
+import { createAcademicRepository } from './academicDexie';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs', theme: 'light', accent: '#168C78', density: 'comfortable', fontScale: 1,
@@ -129,12 +130,21 @@ export function createRepositories(db: AppDB): Repositories {
     routineItems: await db.routineItems.toArray(),
     personalEvents: await db.personalEvents.toArray(),
     notes: await db.notes.toArray(),
+    academicProfiles: await db.academicProfiles.toArray(),
+    subjects: await db.subjects.toArray(),
+    syllabusUnits: await db.syllabusUnits.toArray(),
+    syllabusTopics: await db.syllabusTopics.toArray(),
   });
   const createImportPlan = async (data: BackupData): Promise<{ report: ImportReport; rows: BackupData }> => {
-    const [existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines, existingRoutineItems, existingFocus, existingPreferences, existingLayouts, existingPersonalEvents, existingNotes] = await Promise.all([
+    const [
+      existingTasks, existingProjects, existingHabits, existingLogs, existingSchedules, existingRoutines,
+      existingRoutineItems, existingFocus, existingPreferences, existingLayouts, existingPersonalEvents,
+      existingNotes, existingProfiles, existingSubjects, existingUnits, existingTopics,
+    ] = await Promise.all([
       db.tasks.toArray(), db.projects.toArray(), db.habits.toArray(), db.habitLogs.toArray(), db.habitSchedules.toArray(),
       db.routines.toArray(), db.routineItems.toArray(), db.focusSessions.toArray(), db.preferences.toArray(), db.layouts.toArray(),
-      db.personalEvents.toArray(), db.notes.toArray(),
+      db.personalEvents.toArray(), db.notes.toArray(), db.academicProfiles.toArray(), db.subjects.toArray(),
+      db.syllabusUnits.toArray(), db.syllabusTopics.toArray(),
     ]);
     const idSet = (records: readonly { id: string }[]) => new Set(records.map((record) => record.id));
     const existing = {
@@ -142,11 +152,14 @@ export function createRepositories(db: AppDB): Repositories {
       habitSchedules: idSet(existingSchedules), routines: idSet(existingRoutines), routineItems: idSet(existingRoutineItems),
       focusSessions: idSet(existingFocus), preferences: idSet(existingPreferences), layouts: idSet(existingLayouts),
       personalEvents: idSet(existingPersonalEvents), notes: idSet(existingNotes),
+      academicProfiles: idSet(existingProfiles), subjects: idSet(existingSubjects),
+      syllabusUnits: idSet(existingUnits), syllabusTopics: idSet(existingTopics),
     };
     const seen: Record<keyof BackupData, Set<string>> = {
       tasks: new Set(), projects: new Set(), habits: new Set(), habitLogs: new Set(), focusSessions: new Set(),
       habitSchedules: new Set(), routines: new Set(), routineItems: new Set(), preferences: new Set(), layouts: new Set(),
       personalEvents: new Set(), notes: new Set(),
+      academicProfiles: new Set(), subjects: new Set(), syllabusUnits: new Set(), syllabusTopics: new Set(),
     };
     const added = zeroCounts(), skippedDuplicates = zeroCounts(), skippedReferences = zeroCounts();
     const skippedConflicts = zeroCounts();
@@ -154,6 +167,7 @@ export function createRepositories(db: AppDB): Repositories {
       tasks: [], projects: [], habits: [], habitLogs: [], focusSessions: [], preferences: [], layouts: [],
       habitSchedules: [], routines: [], routineItems: [],
       personalEvents: [], notes: [],
+      academicProfiles: [], subjects: [], syllabusUnits: [], syllabusTopics: [],
     };
     const importRows = <K extends keyof BackupData>(key: K, referencesExist: (row: BackupData[K][number]) => boolean = () => true) => {
       for (const row of data[key]) {
@@ -261,6 +275,13 @@ export function createRepositories(db: AppDB): Repositories {
     importRows('layouts');
     importRows('personalEvents');
     importRows('notes');
+    importRows('academicProfiles');
+    const validProfileIds = new Set([...existing.academicProfiles, ...rows.academicProfiles.map((p) => p.id)]);
+    importRows('subjects', (row) => validProfileIds.has(row.profileId));
+    const validSubjectIds = new Set([...existing.subjects, ...rows.subjects.map((s) => s.id)]);
+    importRows('syllabusUnits', (row) => validSubjectIds.has(row.subjectId));
+    const validUnitIds = new Set([...existing.syllabusUnits, ...rows.syllabusUnits.map((u) => u.id)]);
+    importRows('syllabusTopics', (row) => validUnitIds.has(row.unitId) && validSubjectIds.has(row.subjectId));
     return { report: { added, skippedDuplicates, skippedReferences, skippedConflicts }, rows };
   };
 
@@ -703,6 +724,7 @@ export function createRepositories(db: AppDB): Repositories {
             projectId: validated.projectId ?? null,
             taskId: validated.taskId ?? null,
             subjectId: validated.subjectId ?? null,
+            topicId: validated.topicId ?? null,
             createdAt: now,
             updatedAt: now,
           };
@@ -718,6 +740,7 @@ export function createRepositories(db: AppDB): Repositories {
             projectId: validated.projectId ?? null,
             taskId: validated.taskId ?? null,
             subjectId: validated.subjectId ?? null,
+            topicId: validated.topicId ?? null,
             createdAt: now,
             updatedAt: now,
           };
@@ -740,6 +763,7 @@ export function createRepositories(db: AppDB): Repositories {
             projectId: validated.projectId ?? null,
             taskId: validated.taskId ?? null,
             subjectId: validated.subjectId ?? null,
+            topicId: validated.topicId ?? null,
             createdAt: now,
             updatedAt: now,
           };
@@ -952,6 +976,7 @@ export function createRepositories(db: AppDB): Repositories {
         return db.transaction('rw', [
           db.tasks, db.projects, db.habits, db.habitLogs, db.habitSchedules, db.routines, db.routineItems,
           db.focusSessions, db.preferences, db.layouts, db.personalEvents, db.notes,
+          db.academicProfiles, db.subjects, db.syllabusUnits, db.syllabusTopics,
         ], async () => {
           const { report, rows } = await createImportPlan(data);
           await db.projects.bulkAdd(rows.projects);
@@ -966,18 +991,45 @@ export function createRepositories(db: AppDB): Repositories {
           await db.layouts.bulkAdd(rows.layouts);
           await db.personalEvents.bulkAdd(rows.personalEvents);
           await db.notes.bulkAdd(rows.notes);
+          await db.academicProfiles.bulkAdd(rows.academicProfiles);
+          await db.subjects.bulkAdd(rows.subjects);
+          await db.syllabusUnits.bulkAdd(rows.syllabusUnits);
+          await db.syllabusTopics.bulkAdd(rows.syllabusTopics);
           return report;
         });
       },
     },
+    academic: createAcademicRepository(db),
   };
 }
 
 function parseBackupData(input: unknown): BackupData {
   const backup = BackupImportFileSchema.parse(input);
-  if (backup.version === 8) return backup.data;
-  if (backup.version === 7) return BackupDataSchema.parse({ ...backup.data, notes: [] });
-  if (backup.version === 6) return BackupDataSchema.parse({ ...backup.data, personalEvents: [], notes: [] });
+  if (backup.version === 9) return backup.data;
+  if (backup.version === 8) return BackupDataSchema.parse({
+    ...backup.data,
+    academicProfiles: [],
+    subjects: [],
+    syllabusUnits: [],
+    syllabusTopics: [],
+  });
+  if (backup.version === 7) return BackupDataSchema.parse({
+    ...backup.data,
+    notes: [],
+    academicProfiles: [],
+    subjects: [],
+    syllabusUnits: [],
+    syllabusTopics: [],
+  });
+  if (backup.version === 6) return BackupDataSchema.parse({
+    ...backup.data,
+    personalEvents: [],
+    notes: [],
+    academicProfiles: [],
+    subjects: [],
+    syllabusUnits: [],
+    syllabusTopics: [],
+  });
   const data = backup.data;
   const taskRecords = backup.version === 1
     ? data.tasks.map((task) => ({
@@ -1011,6 +1063,10 @@ function parseBackupData(input: unknown): BackupData {
     routineItems: [],
     personalEvents: [],
     notes: [],
+    academicProfiles: [],
+    subjects: [],
+    syllabusUnits: [],
+    syllabusTopics: [],
   });
 }
 
@@ -1018,6 +1074,7 @@ function zeroCounts(): BackupCounts {
   return {
     tasks: 0, projects: 0, habits: 0, habitLogs: 0, habitSchedules: 0, routines: 0, routineItems: 0,
     personalEvents: 0, notes: 0, focusSessions: 0, preferences: 0, layouts: 0,
+    academicProfiles: 0, subjects: 0, syllabusUnits: 0, syllabusTopics: 0,
   };
 }
 

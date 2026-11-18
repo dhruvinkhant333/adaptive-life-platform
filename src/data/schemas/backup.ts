@@ -2,11 +2,11 @@ import { z } from 'zod';
 import {
   FocusSessionSchema, HabitLogSchema, HabitScheduleSchema, HabitSchema, LayoutSchema, PreferencesSchema,
   PersonalEventSchema, ProjectSchema, RoutineItemSchema, RoutineSchema, TaskSchema, TaskV1Schema,
-  NoteRecordSchema,
+  NoteRecordSchema, AcademicProfileSchema, SubjectSchema, SyllabusUnitSchema, SyllabusTopicSchema,
 } from './index';
 
 export const BACKUP_FORMAT = 'adaptive-life-platform-backup';
-export const BACKUP_VERSION = 8;
+export const BACKUP_VERSION = 9;
 
 const LegacyPreferencesSchema = PreferencesSchema.omit({ showCompletedTasks: true, showCompletedByContext: true });
 const PreferencesV4Schema = PreferencesSchema.omit({ showCompletedByContext: true });
@@ -105,8 +105,20 @@ export const BackupFileV7Schema = z.object({
   exportedAt: z.string().datetime(),
   data: BackupDataV7Schema,
 });
-export const BackupDataSchema = BackupDataV7Schema.extend({
+export const BackupDataV8Schema = BackupDataV7Schema.extend({
   notes: z.array(NoteRecordSchema),
+});
+export const BackupFileV8Schema = z.object({
+  format: z.literal(BACKUP_FORMAT),
+  version: z.literal(8),
+  exportedAt: z.string().datetime(),
+  data: BackupDataV8Schema,
+});
+export const BackupDataSchema = BackupDataV8Schema.extend({
+  academicProfiles: z.array(AcademicProfileSchema).default([]),
+  subjects: z.array(SubjectSchema).default([]),
+  syllabusUnits: z.array(SyllabusUnitSchema).default([]),
+  syllabusTopics: z.array(SyllabusTopicSchema).default([]),
 });
 export const BackupFileSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
@@ -116,7 +128,7 @@ export const BackupFileSchema = z.object({
 });
 export const BackupImportFileSchema = z.discriminatedUnion('version', [
   BackupFileV1Schema, BackupFileV2Schema, BackupFileV3Schema, BackupFileV4Schema, BackupFileV5Schema,
-  BackupFileV6Schema, BackupFileV7Schema, BackupFileSchema,
+  BackupFileV6Schema, BackupFileV7Schema, BackupFileV8Schema, BackupFileSchema,
 ]);
 
 export type BackupDataV1 = z.infer<typeof BackupDataV1Schema>;
@@ -126,6 +138,7 @@ export type BackupDataV4 = z.infer<typeof BackupDataV4Schema>;
 export type BackupDataV5 = z.infer<typeof BackupDataV5Schema>;
 export type BackupDataV6 = z.infer<typeof BackupDataV6Schema>;
 export type BackupDataV7 = z.infer<typeof BackupDataV7Schema>;
+export type BackupDataV8 = z.infer<typeof BackupDataV8Schema>;
 export type BackupData = z.infer<typeof BackupDataSchema>;
 export type BackupFileV1 = z.infer<typeof BackupFileV1Schema>;
 export type BackupFileV2 = z.infer<typeof BackupFileV2Schema>;
@@ -134,6 +147,7 @@ export type BackupFileV4 = z.infer<typeof BackupFileV4Schema>;
 export type BackupFileV5 = z.infer<typeof BackupFileV5Schema>;
 export type BackupFileV6 = z.infer<typeof BackupFileV6Schema>;
 export type BackupFileV7 = z.infer<typeof BackupFileV7Schema>;
+export type BackupFileV8 = z.infer<typeof BackupFileV8Schema>;
 export type BackupFile = z.infer<typeof BackupFileSchema>;
 export type BackupImportFile = z.infer<typeof BackupImportFileSchema>;
 
@@ -150,6 +164,10 @@ export const BackupCountsSchema = z.object({
   focusSessions: z.number().int().nonnegative(),
   preferences: z.number().int().nonnegative(),
   layouts: z.number().int().nonnegative(),
+  academicProfiles: z.number().int().nonnegative(),
+  subjects: z.number().int().nonnegative(),
+  syllabusUnits: z.number().int().nonnegative(),
+  syllabusTopics: z.number().int().nonnegative(),
 });
 export type BackupCounts = z.infer<typeof BackupCountsSchema>;
 

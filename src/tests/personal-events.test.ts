@@ -237,7 +237,8 @@ describe('Dexie v6 to v7 migration', () => {
     const upgraded = new AppDB(name);
     await upgraded.open();
     for (const [table, row] of Object.entries(legacy)) {
-      expect(await upgraded.table(table).get(row.id)).toEqual(row);
+      const expected = table === 'focusSessions' ? { ...row, topicId: null } : row;
+      expect(await upgraded.table(table).get(row.id)).toEqual(expected);
     }
     expect(await upgraded.personalEvents.count()).toBe(0);
     upgraded.close();
@@ -250,7 +251,7 @@ describe('personal event backup v7', () => {
     const day = await source.personalEvents.create(allDayEvent());
     const timed = await source.personalEvents.create(timedEvent());
     const backup = await source.backup.exportData();
-    expect(backup.version).toBe(8);
+    expect(backup.version).toBe(9);
     expect(backup.data.personalEvents).toEqual(expect.arrayContaining([day, timed]));
 
     const target = fresh();

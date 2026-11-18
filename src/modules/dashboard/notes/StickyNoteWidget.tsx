@@ -41,27 +41,29 @@ export function StickyNoteWidget({
   const contentRef = useRef(note.content);
   const colorRef = useRef<StickyColor>((note.color as StickyColor) || 'yellow');
 
-  const lastSyncedTitleRef = useRef(note.title);
-  const lastSyncedContentRef = useRef(note.content);
-  const lastSyncedColorRef = useRef(note.color);
+  const prevPropTitleRef = useRef(note.title);
+  const prevPropContentRef = useRef(note.content);
+  const prevPropColorRef = useRef(note.color);
 
   useEffect(() => {
-    if (note.title !== lastSyncedTitleRef.current) {
+    if (note.title !== prevPropTitleRef.current && note.title !== titleRef.current) {
       titleRef.current = note.title;
       setTitle(note.title);
-      lastSyncedTitleRef.current = note.title;
     }
-    if (note.content !== lastSyncedContentRef.current) {
+    prevPropTitleRef.current = note.title;
+
+    if (note.content !== prevPropContentRef.current && note.content !== contentRef.current) {
       contentRef.current = note.content;
       setContent(note.content);
-      lastSyncedContentRef.current = note.content;
     }
-    if (note.color !== lastSyncedColorRef.current) {
+    prevPropContentRef.current = note.content;
+
+    if (note.color !== prevPropColorRef.current) {
       const nextColor = (note.color as StickyColor) || 'yellow';
       colorRef.current = nextColor;
       setColor(nextColor);
-      lastSyncedColorRef.current = note.color;
     }
+    prevPropColorRef.current = note.color;
   }, [note.title, note.content, note.color]);
 
   useEffect(() => {
@@ -73,9 +75,6 @@ export function StickyNoteWidget({
   }, []);
 
   const triggerSave = (newTitle: string, newContent: string, newColor: StickyColor) => {
-    lastSyncedTitleRef.current = newTitle;
-    lastSyncedContentRef.current = newContent;
-    lastSyncedColorRef.current = newColor;
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
     }
@@ -89,9 +88,6 @@ export function StickyNoteWidget({
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-    lastSyncedTitleRef.current = titleRef.current;
-    lastSyncedContentRef.current = contentRef.current;
-    lastSyncedColorRef.current = colorRef.current;
     if (titleRef.current !== note.title || contentRef.current !== note.content || colorRef.current !== note.color) {
       void onUpdate(note.id, { title: titleRef.current, content: contentRef.current, color: colorRef.current });
     }
@@ -114,7 +110,7 @@ export function StickyNoteWidget({
   const handleColorChange = (newColor: StickyColor) => {
     colorRef.current = newColor;
     setColor(newColor);
-    lastSyncedColorRef.current = newColor;
+    prevPropColorRef.current = newColor;
     void onUpdate(note.id, { title: titleRef.current, content: contentRef.current, color: newColor });
   };
 

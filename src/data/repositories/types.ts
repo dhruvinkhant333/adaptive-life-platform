@@ -3,6 +3,11 @@ import type {
   Project, ProjectInput, ProjectUpdate, Routine, RoutineInput, RoutineItem, RoutineUpdate, Task, TaskInput,
   PersonalEvent, PersonalEventInput, PersonalEventUpdate,
   NoteRecord, NoteCreateInput, NoteUpdateInput, NoteType,
+  AcademicProfile, AcademicProfileInput, AcademicProfileUpdate,
+  Subject, SubjectInput, SubjectUpdate,
+  SyllabusUnit, SyllabusUnitInput, SyllabusUnitUpdate,
+  SyllabusTopic, SyllabusTopicInput, SyllabusTopicUpdate,
+  TopicMasteryTransitionInput,
 } from '../schemas';
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
@@ -119,6 +124,43 @@ export interface BackupRepository {
   previewImport(input: unknown): Promise<ImportReport>;
   importData(input: unknown): Promise<ImportReport>;
 }
+export interface AcademicRepository {
+  getProfile(): Promise<AcademicProfile | undefined>;
+  getProfileById(id: string): Promise<AcademicProfile | undefined>;
+  saveProfile(input: AcademicProfileInput): Promise<AcademicProfile>;
+  updateProfile(id: string, patch: AcademicProfileUpdate): Promise<AcademicProfile>;
+  deleteProfile(id: string): Promise<void>;
+
+  listSubjects(profileId?: string): Promise<Subject[]>;
+  getSubject(id: string): Promise<Subject | undefined>;
+  createSubject(input: SubjectInput): Promise<Subject>;
+  updateSubject(id: string, patch: SubjectUpdate): Promise<Subject>;
+  deleteSubject(id: string): Promise<void>;
+
+  listUnits(subjectId: string): Promise<SyllabusUnit[]>;
+  getUnit(id: string): Promise<SyllabusUnit | undefined>;
+  createUnit(input: SyllabusUnitInput): Promise<SyllabusUnit>;
+  updateUnit(id: string, patch: SyllabusUnitUpdate): Promise<SyllabusUnit>;
+  deleteUnit(id: string): Promise<void>;
+  reorderUnits(subjectId: string, orderedUnitIds: string[]): Promise<SyllabusUnit[]>;
+
+  listTopics(unitId: string): Promise<SyllabusTopic[]>;
+  listTopicsForSubject(subjectId: string): Promise<SyllabusTopic[]>;
+  getTopic(id: string): Promise<SyllabusTopic | undefined>;
+  createTopic(input: SyllabusTopicInput): Promise<SyllabusTopic>;
+  updateTopic(id: string, patch: SyllabusTopicUpdate): Promise<SyllabusTopic>;
+  deleteTopic(id: string): Promise<void>;
+  reorderTopics(unitId: string, orderedTopicIds: string[]): Promise<SyllabusTopic[]>;
+  moveTopic(topicId: string, targetUnitId: string, targetPosition?: number): Promise<SyllabusTopic>;
+
+  setTopicMastery(topicId: string, input: TopicMasteryTransitionInput): Promise<SyllabusTopic>;
+  setTopicConfidence(topicId: string, confidence: number): Promise<SyllabusTopic>;
+
+  getSubjectHierarchy(subjectId: string): Promise<{
+    subject: Subject;
+    units: Array<SyllabusUnit & { topics: SyllabusTopic[] }>;
+  } | undefined>;
+}
 export interface Repositories {
   tasks: TaskRepository;
   projects: ProjectRepository;
@@ -132,4 +174,5 @@ export interface Repositories {
   layouts: LayoutRepository;
   notes: NoteRepository;
   backup: BackupRepository;
+  academic: AcademicRepository;
 }

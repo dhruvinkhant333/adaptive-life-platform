@@ -123,7 +123,7 @@ describe('project and task data foundation', () => {
       type: 'daily', effectiveFrom: habitLog.date, effectiveTo: null,
     });
     expect(await migrated.focusSessions.get(focusSession.id)).toEqual({
-      ...focusSession, linkedTaskId: null, subjectId: null,
+      ...focusSession, linkedTaskId: null, subjectId: null, topicId: null,
     });
     expect(await migrated.preferences.get('prefs')).toEqual({ ...preferences, showCompletedTasks: false });
     expect(await migrated.layouts.get(layout.id)).toEqual(layout);
@@ -310,7 +310,7 @@ describe('project and task data foundation', () => {
     const savedLayout = await source.layouts.get(layout.id);
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      version: 8,
+      version: 9,
       data: {
         projects: [expect.objectContaining({ id: project.id, status: 'archived' })],
         tasks: [expect.objectContaining({

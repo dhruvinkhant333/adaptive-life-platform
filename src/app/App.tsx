@@ -223,9 +223,9 @@ export function App() {
     await repos.habitLogs.toggle(id, toDateKey());
     await refreshHabits();
   };
-  const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null) => {
+  const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null, subjectId = null, topicId = null) => {
     if (activeFocus) return;
-    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId);
+    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId);
     await repos.focus.save(session);
     setActiveFocus(session);
   };

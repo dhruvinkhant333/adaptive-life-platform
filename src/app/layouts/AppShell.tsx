@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
-import { AlarmClock, Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, House, Inbox, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Bell, CalendarDays, CheckSquare, ChevronDown, Command, Compass, Flame, FolderKanban, GraduationCap, House, Inbox, Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Timer, X, type LucideIcon } from 'lucide-react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useTaskStore } from '../providers/services';
 import type { AppData } from '../types';
@@ -11,7 +11,7 @@ import { SearchDialog } from '../../features/global-search/SearchDialog';
 
 interface AppShellProps { data: AppData; onDismissError(): void }
 
-const NAV_ICONS: Record<(typeof DESKTOP_NAV)[number]['id'], LucideIcon> = { today: House, plan: CheckSquare, calendar: CalendarDays, habits: Flame, focus: Timer, discover: Compass };
+const NAV_ICONS: Record<(typeof DESKTOP_NAV)[number]['id'], LucideIcon> = { today: House, plan: CheckSquare, calendar: CalendarDays, habits: Flame, focus: Timer, learn: GraduationCap, discover: Compass };
 const Dashboard = lazy(() => import('../../modules/dashboard/AdaptiveDashboard').then((module) => ({ default: module.Dashboard })));
 const DiscoverPage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.DiscoverPage })));
 const MorePage = lazy(() => import('../../modules/OtherPages').then((module) => ({ default: module.MorePage })));
@@ -26,6 +26,7 @@ const UpcomingPage = lazy(() => import('../../modules/PlanningPages').then((modu
 const OverduePage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.OverduePage })));
 const TaskDetailPage = lazy(() => import('../../modules/PlanningPages').then((module) => ({ default: module.TaskDetailPage })));
 const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })));
+const LearnWorkspace = lazy(() => import('../../modules/learn/LearnWorkspace').then((module) => ({ default: module.LearnWorkspace })));
 
 export function AppShell({ data, onDismissError }: AppShellProps) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -46,6 +47,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
           : location.pathname.startsWith('/plan/overdue') ? 'Overdue'
               : location.pathname.startsWith('/plan/task/') ? 'Task details'
                 : location.pathname.startsWith('/plan/calendar') ? 'Calendar'
+                  : location.pathname.startsWith('/learn') ? 'Learn'
               : MODULES.find((item) => item.path === location.pathname)?.label ?? (location.pathname === '/settings' ? 'Settings' : 'Adaptive Life');
   const notify = (message: string) => {
     setToast(message);
@@ -128,6 +130,7 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
           <Route path="/plan/calendar" element={<CalendarPage data={data} />} />
           <Route path="/habits" element={<HabitsPage data={data} />} />
           <Route path="/focus" element={<FocusPage data={data} />} />
+          <Route path="/learn/*" element={<LearnWorkspace data={data} notify={notify} />} />
           <Route path="/discover" element={<DiscoverPage data={data} />} />
           <Route path="/more" element={<MorePage data={data} />} />
           <Route path="/settings" element={<SettingsPage data={data} />} />
