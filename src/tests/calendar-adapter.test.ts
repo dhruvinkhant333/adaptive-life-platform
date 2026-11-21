@@ -108,4 +108,170 @@ describe('calendar FullCalendar adapter', () => {
     expect(events[0].extendedProps).toMatchObject({ habitCount: 2, habitIds: ['read', 'walk'] });
     expect(events.map(({ extendedProps }) => extendedProps?.sourceType)).toEqual(['habit', 'personalEvent', 'task']);
   });
+
+  it('adapts academic assessments (timed and date-only milestones) with subject styling and weightage', () => {
+    const timedExam = {
+      id: 'academic-assessment:exam-1',
+      sourceType: 'academicAssessment' as const,
+      sourceId: 'exam-1',
+      title: 'Final Examination',
+      category: 'academicAssessments' as const,
+      sourceCategory: 'exam' as const,
+      assessmentType: 'exam' as const,
+      subjectId: 'subj-cs101',
+      subjectCode: 'CS101',
+      subjectColor: '#2563eb',
+      weightage: 40,
+      status: 'upcoming' as const,
+      score: null,
+      maxScore: 100,
+      unitIds: [],
+      topicIds: [],
+      startDate: '2026-12-30',
+      endDate: '2026-12-30',
+      allDay: false,
+      isTimed: true,
+      startAt: '2026-12-30T09:00:00',
+      endAt: '2026-12-30T12:00:00',
+      timeZone: 'America/New_York',
+      color: '#2563eb',
+    };
+
+    const dateOnlyAssignment = {
+      id: 'academic-assessment:assign-1',
+      sourceType: 'academicAssessment' as const,
+      sourceId: 'assign-1',
+      title: 'Term Paper Submission',
+      category: 'academicAssessments' as const,
+      sourceCategory: 'assignment' as const,
+      assessmentType: 'assignment' as const,
+      subjectId: 'subj-cs101',
+      subjectCode: 'CS101',
+      weightage: 20,
+      status: 'upcoming' as const,
+      score: null,
+      maxScore: 50,
+      unitIds: [],
+      topicIds: [],
+      startDate: '2026-12-31',
+      endDate: '2026-12-31',
+      allDay: true,
+      isTimed: false,
+    };
+
+    const events = calendarEntriesToEvents(result({ entries: [timedExam, dateOnlyAssignment] }));
+    expect(events).toHaveLength(2);
+
+    const timedEvent = events.find((e) => e.id === 'academic-assessment:exam-1');
+    expect(timedEvent).toMatchObject({
+      start: '2026-12-30T09:00:00',
+      end: '2026-12-30T12:00:00',
+      allDay: false,
+      title: 'CS101: Final Examination · 40%',
+      backgroundColor: '#2563eb',
+    });
+    expect(timedEvent?.extendedProps).toMatchObject({
+      sourceType: 'academicAssessment',
+      weightage: 40,
+      subjectCode: 'CS101',
+    });
+
+    const milestoneEvent = events.find((e) => e.id === 'academic-assessment:assign-1');
+    expect(milestoneEvent).toMatchObject({
+      start: '2026-12-31',
+      end: '2027-01-01',
+      allDay: true,
+      title: 'CS101: Term Paper Submission · 20%',
+    });
+    expect(milestoneEvent?.classNames).toContain('calendar-event-milestone');
+    expect(timedEvent?.classNames).not.toContain('calendar-event-milestone');
+  });
+
+  it('adapts study blocks based on scheduling mode and excludes date_only blocks from calendar grid', () => {
+    const timedBlock = {
+      id: 'study-block:b1',
+      sourceType: 'studyPlanBlock' as const,
+      sourceId: 'b1',
+      title: 'Algorithms Revision',
+      category: 'studyPlanBlocks' as const,
+      sourceCategory: 'revision' as const,
+      blockType: 'revision' as const,
+      schedulingMode: 'timed' as const,
+      subjectId: 'subj-cs101',
+      subjectCode: 'CS101',
+      topicId: null,
+      assessmentId: null,
+      plannedDurationMinutes: 90,
+      actualMinutes: 45,
+      status: 'scheduled' as const,
+      startDate: '2026-12-29',
+      endDate: '2026-12-29',
+      allDay: false,
+      startAt: '2026-12-29T14:00:00',
+      endAt: '2026-12-29T15:30:00',
+    };
+
+    const allDayBlock = {
+      id: 'study-block:b2',
+      sourceType: 'studyPlanBlock' as const,
+      sourceId: 'b2',
+      title: 'Reading Retreat',
+      category: 'studyPlanBlocks' as const,
+      sourceCategory: 'study' as const,
+      blockType: 'study' as const,
+      schedulingMode: 'all_day' as const,
+      subjectId: 'subj-cs101',
+      subjectCode: 'CS101',
+      topicId: null,
+      assessmentId: null,
+      plannedDurationMinutes: 180,
+      actualMinutes: 0,
+      status: 'scheduled' as const,
+      startDate: '2026-12-30',
+      endDate: '2026-12-30',
+      allDay: true,
+    };
+
+    const dateOnlyBlock = {
+      id: 'study-block:b3',
+      sourceType: 'studyPlanBlock' as const,
+      sourceId: 'b3',
+      title: 'Anytime Homework',
+      category: 'studyPlanBlocks' as const,
+      sourceCategory: 'study' as const,
+      blockType: 'study' as const,
+      schedulingMode: 'date_only' as const,
+      subjectId: 'subj-cs101',
+      subjectCode: 'CS101',
+      topicId: null,
+      assessmentId: null,
+      plannedDurationMinutes: 60,
+      actualMinutes: 0,
+      status: 'scheduled' as const,
+      startDate: '2026-12-31',
+      endDate: '2026-12-31',
+      allDay: false,
+    };
+
+    const events = calendarEntriesToEvents(result({ entries: [timedBlock, allDayBlock, dateOnlyBlock] }));
+    // In accordance with PO Section 3.A: date_only blocks do NOT occupy the all-day lane in the calendar grid
+    expect(events).toHaveLength(2);
+    expect(events.map((e) => e.id)).toEqual(['study-block:b1', 'study-block:b2']);
+
+    const timedEvent = events.find((e) => e.id === 'study-block:b1');
+    expect(timedEvent).toMatchObject({
+      start: '2026-12-29T14:00:00',
+      end: '2026-12-29T15:30:00',
+      allDay: false,
+      title: 'CS101: Algorithms Revision (90m)',
+    });
+
+    const allDayEvent = events.find((e) => e.id === 'study-block:b2');
+    expect(allDayEvent).toMatchObject({
+      start: '2026-12-30',
+      end: '2026-12-31',
+      allDay: true,
+      title: 'CS101: Reading Retreat (180m)',
+    });
+  });
 });

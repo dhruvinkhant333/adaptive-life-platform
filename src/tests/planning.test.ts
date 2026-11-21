@@ -12,7 +12,8 @@ const fresh = () => createRepositories(new AppDB(`planning-${++count}-${Math.ran
 const task = (id: string, patch: Partial<Task> = {}): Task => ({
   id, title: id, planningStatus: 'planned', priority: 'medium', category: 'personal', dueDate: null,
   status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1,
-  projectId: null, startDate: null, description: '', tags: [], ...patch,
+  projectId: null, startDate: null, description: '', tags: [],
+  subjectId: null, topicId: null, assessmentId: null, ...patch,
 });
 
 describe('explicit planning state', () => {
@@ -44,7 +45,13 @@ describe('explicit planning state', () => {
 
     const migrated = new AppDB(name);
     await migrated.open();
-    expect(await migrated.tasks.get(previousTask.id)).toEqual({ ...previousTask, planningStatus: 'planned' });
+    expect(await migrated.tasks.get(previousTask.id)).toEqual({
+      ...previousTask,
+      planningStatus: 'planned',
+      subjectId: null,
+      topicId: null,
+      assessmentId: null,
+    });
     expect(migrated.tasks.schema.indexes.map((index) => index.name)).toContain('planningStatus');
     migrated.close();
   });
@@ -205,7 +212,7 @@ describe('backup compatibility for planning state', () => {
     const habit = await source.habits.create({ name: 'Read' });
     await source.habitLogs.toggle(habit.id, '2026-11-06');
     const exported = await source.backup.exportData();
-    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 8, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
+    expect(BackupFileSchema.parse(exported)).toMatchObject({ version: 11, data: { tasks: expect.arrayContaining([expect.objectContaining({ planningStatus: 'planned' }), expect.objectContaining({ planningStatus: 'inbox' })]) } });
 
     const { tasks: oldTasks, ...data } = exported.data;
     const v2 = {
@@ -253,7 +260,7 @@ describe('backup compatibility for planning state', () => {
       showCompletedByContext: { allTasks: false, 'project:alpha': true, today: true },
     });
     const current = await source.backup.exportData();
-    expect(current.version).toBe(8);
+    expect(current.version).toBe(11);
     const { showCompletedByContext: _contextPreferences, todayFocus: _todayFocus, ...v4Preferences } = current.data.preferences[0];
     const v4 = { ...current, version: 4 as const, data: { ...current.data, preferences: [v4Preferences] } };
     const legacyTarget = fresh();

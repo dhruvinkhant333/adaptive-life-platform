@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Plus, RotateCcw, Sparkles, Target, X,
+  ArrowDown, ArrowUp, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft,
+  ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Play, Plus, RotateCcw, Sparkles, Target, X,
   FileText,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTaskStore } from '../../app/providers/services';
 import type { AppData } from '../../app/types';
 import { TaskInputSchema, type Task, type WidgetConfig } from '../../data/schemas';
@@ -14,6 +14,7 @@ import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } f
 import { useWidgetDrag } from '../../features/customization/useWidgetDrag';
 import { useWidgetResize } from '../../features/customization/useWidgetResize';
 import type { CalendarEntry, CalendarRangeResult } from '../../features/calendar';
+import type { StudyPlanBlockCalendarEntry } from '../../features/calendar/types';
 import { addDays, monthGridStartKey, toDateKey, weekStartDateKey } from '../../utils/dates';
 import { setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
 import { remainingMs } from '../../utils/timer';
@@ -37,6 +38,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const tasks = useTaskStore((state) => state.tasks);
   const addTask = useTaskStore((state) => state.add);
   const toggleTask = useTaskStore((state) => state.toggle);
+  const navigate = useNavigate();
   const todayKey = toDateKey();
   const showCompleted = showCompletedForContext(data.preferences, 'today');
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -56,20 +58,21 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const gridEnd = addDays(gridStart, 41);
   const gridDays = useMemo(() => Array.from({ length: 42 }, (_, index) => addDays(gridStart, index)), [gridStart]);
 
+  const { getCalendarRange, showError } = data;
   useEffect(() => {
     let current = true;
     setCalendarLoading(true);
-    void data.getCalendarRange({ from: gridStart, to: gridEnd }).then((result) => {
+    void getCalendarRange({ from: gridStart, to: gridEnd }).then((result) => {
       if (current) setCalendarData(result);
     }).catch((error: unknown) => {
-      if (current) data.showError(error instanceof Error ? error.message : 'Calendar could not be loaded.');
+      if (current) showError(error instanceof Error ? error.message : 'Calendar could not be loaded.');
     }).finally(() => {
       if (current) setCalendarLoading(false);
     });
     return () => { current = false; };
-  }, [data.getCalendarRange, data.habitLogs, data.habitSchedules, gridEnd, gridStart, tasks]);
+  }, [getCalendarRange, showError, data.habitLogs, data.habitSchedules, gridEnd, gridStart, tasks]);
 
-  const entries = calendarData?.entries ?? [];
+  const entries = useMemo(() => calendarData?.entries ?? [], [calendarData?.entries]);
   const selectedEntries = useMemo(() => entries.filter((entry) => entry.startDate <= selectedDate && entry.endDate >= selectedDate), [entries, selectedDate]);
   const taskIdsForDate = useMemo(() => new Set(selectedEntries.filter((entry) => entry.sourceType === 'task').map((entry) => entry.sourceId)), [selectedEntries]);
   const selectedTasks = useMemo(() => tasks
@@ -79,9 +82,10 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     entry.startDate === selectedDate && entry.status !== 'rest-day' && entry.status !== 'before-schedule-start',
   ), [calendarData, selectedDate]);
   const selectedEvents = useMemo(() => selectedEntries.filter((entry) => entry.sourceType === 'personalEvent'), [selectedEntries]);
-    const doneTasks = selectedTasks.filter((task) => task.status === 'done').length;
+  const selectedStudyBlocks = useMemo(() => selectedEntries.filter((entry): entry is StudyPlanBlockCalendarEntry => entry.sourceType === 'studyPlanBlock'), [selectedEntries]);
+  const doneTasks = selectedTasks.filter((task) => task.status === 'done').length;
   const doneHabits = selectedHabits.filter((habit) => habit.checkedIn).length;
-  const dailyCount = selectedTasks.length + selectedHabits.length + selectedEvents.length;
+  const dailyCount = selectedTasks.length + selectedHabits.length + selectedEvents.length + selectedStudyBlocks.length;
   const selectedIsToday = selectedDate === todayKey;
   const savedFocus = focusForDate(data.preferences.todayFocus, todayKey);
   const focusedTasks = resolveFocusTasks(savedFocus, tasks);
@@ -313,9 +317,17 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
                     </div>
                   );
                 })}
+                {selectedStudyBlocks.map((block) => (
+                  <DailyStudyBlockRow
+                    key={`study:${block.id}`}
+                    entry={block}
+                    data={data}
+                    navigate={navigate}
+                  />
+                ))}
                 {selectedEvents.map((entry) => <CalendarEventRow key={entry.id} entry={entry} date={selectedDate} />)}
                 {!dailyCount && (
-                  <div className="alp-daily-empty">
+                  <div className="alp-daily-empty compact">
                     <span className="alp-empty-icon"><CalendarDays size={20} /></span>
                     <b>Nothing planned for this day</b>
                     <p>Add a task or choose another date from your Calendar.</p>
@@ -453,6 +465,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
               }
             }}
             dragHandle={dragHandle}
+            projects={data.projects}
           />
         );
       }
@@ -922,6 +935,94 @@ function DailyTaskRow({ task, focused, focusDisabled, onToggle, onToggleFocus }:
   </div>;
 }
 
+function DailyStudyBlockRow({
+  entry,
+  data,
+  navigate,
+}: {
+  entry: StudyPlanBlockCalendarEntry;
+  data: AppData;
+  navigate: (to: string) => void;
+}) {
+  const handleStartFocus = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    data.startFocus(
+      entry.plannedDurationMinutes || 25,
+      null,
+      entry.subjectId || null,
+      entry.topicId || null,
+      entry.sourceId,
+    );
+    navigate('/focus');
+  };
+
+  const timingLabel =
+    entry.schedulingMode === 'all_day'
+      ? 'All day'
+      : entry.schedulingMode === 'timed' && entry.startTime && entry.endTime
+      ? `${entry.startTime}–${entry.endTime}`
+      : 'Anytime';
+
+  return (
+    <div className="alp-daily-row alp-study-row">
+      <span
+        className="alp-entry-symbol study"
+        style={{
+          color: 'var(--purple)',
+          background: 'color-mix(in srgb, var(--purple) 14%, transparent)',
+        }}
+      >
+        <BookOpen size={14} />
+      </span>
+      <Link className="alp-daily-row-copy" to={`/plan/calendar?date=${entry.startDate}&view=month`}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+          <b>{entry.title}</b>
+          {entry.subjectCode && (
+            <span
+              className="calendar-day-item-badge subject"
+              style={{
+                borderColor: entry.subjectColor ?? 'var(--line)',
+                fontSize: '0.7rem',
+                padding: '0.05rem 0.35rem',
+              }}
+            >
+              {entry.subjectCode}
+            </span>
+          )}
+        </div>
+        <small>
+          {timingLabel} · {entry.plannedDurationMinutes}m planned
+          {entry.status === 'completed' ? ' · Completed' : ''}
+        </small>
+      </Link>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <span
+          className="alp-entry-kind study"
+          style={{
+            background: 'color-mix(in srgb, var(--purple) 16%, transparent)',
+            color: 'var(--purple)',
+          }}
+        >
+          Study
+        </span>
+        {entry.status !== 'completed' && (
+          <button
+            type="button"
+            className="button primary small"
+            style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem', height: 'auto', minHeight: '28px' }}
+            onClick={handleStartFocus}
+            aria-label={`Start Focus for ${entry.title}`}
+          >
+            <Play size={12} aria-hidden="true" />
+            <span>Focus</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function CalendarEventRow({ entry, date }: { entry: CalendarEntry; date: string }) {
   return <Link className="alp-daily-row alp-event-row" to={`/plan/calendar?date=${date}&view=month`}>
     <span className="alp-entry-symbol event"><CalendarDays size={14} /></span>
@@ -971,14 +1072,23 @@ function MiniCalendarPanel({ monthLabel, monthFirst, monthLast, gridDays, select
       {gridDays.map((date) => {
         const dayEntries = monthEntries.filter((entry) => entry.startDate <= date && entry.endDate >= date);
         const markerTypes = new Set(dayEntries.map((entry) => entry.category));
+        const hasAcademic = markerTypes.has('academicAssessments') || markerTypes.has('studyPlanBlocks');
         const inMonth = date >= monthFirst && date <= monthLast;
         return <button type="button" role="gridcell" key={date} className={`alp-calendar-day ${inMonth ? '' : 'outside'} ${selectedDate === date ? 'selected' : ''} ${todayKey === date ? 'today' : ''}`} aria-label={`${formatLongDate(date)}${dayEntries.length ? `, ${dayEntries.length} activities` : ''}`} aria-pressed={selectedDate === date} onClick={() => onSelectDate(date)}>
           <span>{Number(date.slice(-2))}</span>
-          <i className="alp-calendar-dots" aria-hidden="true">{(['tasks', 'habits', 'personalEvents'] as const).filter((category) => markerTypes.has(category)).map((category) => <b key={category} className={`dot-${category}`} />)}</i>
+          <i className="alp-calendar-dots" aria-hidden="true">
+            {(['tasks', 'habits', 'personalEvents'] as const).filter((category) => markerTypes.has(category)).map((category) => <b key={category} className={`dot-${category}`} />)}
+            {hasAcademic && <b key="academic" className="dot-academic" />}
+          </i>
         </button>;
       })}
     </div>
-    <div className="alp-calendar-legend"><span><i className="dot-tasks"/> Tasks</span><span><i className="dot-habits"/> Habits</span><span><i className="dot-personalEvents"/> Events</span></div>
+    <div className="alp-calendar-legend">
+      <span><i className="dot-tasks"/> Tasks</span>
+      <span><i className="dot-habits"/> Habits</span>
+      <span><i className="dot-personalEvents"/> Events</span>
+      <span><i className="dot-academic"/> Academic</span>
+    </div>
     <div className="alp-calendar-footer"><button className="text-button" onClick={onToday}>Today</button><Link to={`/plan/calendar?date=${selectedDate}&view=month`}>Open calendar <ArrowUpRight size={12}/></Link></div>
   </section>;
 }
@@ -994,9 +1104,10 @@ function FocusPanel({ data, candidates, dragHandle }: { data: AppData; candidate
     return () => window.clearInterval(timer);
   }, [active?.status]);
   const remaining = active ? remainingMs(active, tick) : duration * 60_000;
+  const { refreshFocus, showError } = data;
   useEffect(() => {
-    if (active?.status === 'running' && remaining <= 0) void data.refreshFocus().catch((error) => data.showError(error instanceof Error ? error.message : 'Focus session could not be completed.'));
-  }, [active?.status, remaining]);
+    if (active?.status === 'running' && remaining <= 0) void refreshFocus().catch((error) => showError(error instanceof Error ? error.message : 'Focus session could not be completed.'));
+  }, [active?.status, remaining, refreshFocus, showError]);
   const minutes = Math.floor(Math.max(0, remaining) / 60_000);
   const seconds = Math.floor((Math.max(0, remaining) % 60_000) / 1000);
   const run = async (operation: () => Promise<void>, failure: string) => {

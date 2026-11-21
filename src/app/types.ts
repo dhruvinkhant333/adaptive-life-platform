@@ -48,7 +48,7 @@ export interface AppData {
   restoreWidgets(): Promise<void>;
   savePersonalLayout(name: string): Promise<void>;
   loadPersonalLayout(id: string): Promise<void>;
-  startFocus(durationMinutes: number, linkedTaskId?: string | null): Promise<void>;
+  startFocus(durationMinutes: number, linkedTaskId?: string | null, subjectId?: string | null, topicId?: string | null, studyBlockId?: string | null): Promise<void>;
   pauseFocus(): Promise<void>;
   resumeFocus(): Promise<void>;
   resetFocus(): Promise<void>;

@@ -26,7 +26,8 @@ import { MemoryRouter } from 'react-router-dom';
 const task = (id: string, updates: Partial<Task> = {}): Task => ({
   id, title: id, planningStatus: 'planned', priority: 'medium', category: 'personal', dueDate: null,
   status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1,
-  projectId: null, startDate: null, description: '', tags: [], ...updates,
+  projectId: null, startDate: null, description: '', tags: [],
+  subjectId: null, topicId: null, assessmentId: null, ...updates,
 });
 
 describe('Today’s Focus selections', () => {

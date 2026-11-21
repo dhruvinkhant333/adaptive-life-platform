@@ -25,6 +25,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
       projectId: null,
       taskId: null,
       subjectId: null,
+      topicId: null,
       createdAt: 1000,
       updatedAt: 2000,
     };
@@ -60,6 +61,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
         projectId: null,
         taskId: null,
         subjectId: null,
+      topicId: null,
         createdAt: 1000,
         updatedAt: 1000,
       };
@@ -79,6 +81,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
       projectId: null,
       taskId: null,
       subjectId: null,
+      topicId: null,
       createdAt: 1000,
       updatedAt: 1000,
     })).toThrow();
@@ -95,6 +98,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
       projectId: null,
       taskId: null,
       subjectId: null,
+      topicId: null,
       createdAt: 1000,
       updatedAt: 1000,
     })).toThrow();
@@ -115,6 +119,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
       projectId: null,
       taskId: null,
       subjectId: null,
+      topicId: null,
       createdAt: 1000,
       updatedAt: 1500,
     };
@@ -154,6 +159,7 @@ describe('Notes Domain — Type-Specific Validation & Invariants', () => {
       projectId: null,
       taskId: null,
       subjectId: null,
+      topicId: null,
       createdAt: 5000,
       updatedAt: 4999, // Earlier than createdAt!
     })).toThrow(/updatedAt cannot be earlier than createdAt/);
@@ -465,7 +471,7 @@ describe('Backup Format v8 — Export, Import, Cascading & Collision Policy', ()
     });
 
     const exported = await sourceRepos.backup.exportData();
-    expect(exported.version).toBe(8);
+    expect(exported.version).toBe(11);
     expect(exported.data.notes).toHaveLength(2);
 
     // Target database

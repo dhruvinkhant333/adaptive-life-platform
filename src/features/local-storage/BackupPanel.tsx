@@ -19,6 +19,12 @@ const RECORD_LABELS: Record<keyof BackupCounts, string> = {
   focusSessions: 'Focus sessions',
   preferences: 'Preferences',
   layouts: 'Dashboard layouts',
+  academicProfiles: 'Academic profiles',
+  subjects: 'Academic subjects',
+  syllabusUnits: 'Syllabus units',
+  syllabusTopics: 'Syllabus topics',
+  academicAssessments: 'Academic assessments',
+  studyPlanBlocks: 'Study plan blocks',
 };
 
 interface PendingImport {

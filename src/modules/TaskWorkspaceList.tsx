@@ -44,7 +44,7 @@ export function TaskWorkspaceList({ tasks, projects, data, notify, projectId, co
   const filtered = useMemo(() => filterAndSortTasks(tasks, filters, sort), [tasks, filters, sort]);
   const visible = useMemo(() => filtered.filter((task) =>
     showCompleted || task.status === 'open' || forceShowCompleted,
-  ), [editTaskId, filtered, forceShowCompleted, showCompleted]);
+  ), [filtered, forceShowCompleted, showCompleted]);
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const groups = useMemo(() => {
     if (!groupByUpcomingDate) return [{ date: '', tasks: visible }];

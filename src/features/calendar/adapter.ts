@@ -21,6 +21,24 @@ export type CalendarEventMetadata = {
   habitIds?: string[];
   habitNames?: string[];
   habitStatuses?: string[];
+  // Academic & Study Block metadata
+  assessmentType?: string;
+  weightage?: number | null;
+  score?: number | null;
+  maxScore?: number | null;
+  blockType?: string;
+  schedulingMode?: string;
+  plannedDurationMinutes?: number;
+  actualMinutes?: number;
+  subjectId?: string | null;
+  subjectName?: string;
+  subjectCode?: string;
+  subjectColor?: string;
+  topicId?: string | null;
+  topicName?: string;
+  assessmentId?: string | null;
+  assessmentTitle?: string;
+  isTimed?: boolean;
 };
 
 export const statusLabel: Record<string, string> = {
@@ -38,12 +56,36 @@ export const statusLabel: Record<string, string> = {
   'scheduled-today': 'Scheduled today',
   'future-scheduled': 'Scheduled',
   'flexible-weekly-target': 'Flexible check-in',
+
+  // Academic assessment statuses & types
+  upcoming: 'Upcoming',
+  graded: 'Graded',
+  exam: 'Exam',
+  quiz: 'Quiz',
+  assignment: 'Assignment',
+  project: 'Project',
+  presentation: 'Presentation',
+  lab: 'Lab',
+
+  // Study plan block statuses & types
+  scheduled: 'Scheduled',
+  partially_completed: 'Partially completed',
+  missed: 'Missed',
+  cancelled: 'Cancelled',
+  study: 'Study',
+  revision: 'Revision',
+  assignment_work: 'Assignment work',
+  exam_prep: 'Exam prep',
 };
 
 const eventClassNames = (entry: CalendarEntry | CalendarEventMetadata) => [
   `calendar-event-${entry.category}`,
   entry.sourceType === 'weeklyHabitSummary' ? 'calendar-event-habit-summary' : `calendar-event-${entry.sourceType}`,
   'status' in entry && entry.status ? `calendar-event-status-${entry.status}` : '',
+  'assessmentType' in entry && entry.assessmentType ? `calendar-event-assessment-${entry.assessmentType}` : '',
+  'blockType' in entry && entry.blockType ? `calendar-event-block-${entry.blockType}` : '',
+  'schedulingMode' in entry && entry.schedulingMode ? `calendar-event-mode-${entry.schedulingMode}` : '',
+  entry.sourceType === 'academicAssessment' && !('isTimed' in entry && entry.isTimed) ? 'calendar-event-milestone' : '',
 ].filter(Boolean);
 
 function metadata(entry: CalendarEntry): CalendarEventMetadata {
@@ -61,20 +103,53 @@ function metadata(entry: CalendarEntry): CalendarEventMetadata {
     startDate: entry.startDate,
     endDate: entry.endDate,
     ...('recurrenceOccurrenceDate' in entry && entry.recurrenceOccurrenceDate ? { recurrenceOccurrenceDate: entry.recurrenceOccurrenceDate } : {}),
+    ...('assessmentType' in entry ? { assessmentType: entry.assessmentType } : {}),
+    ...('weightage' in entry ? { weightage: entry.weightage } : {}),
+    ...('score' in entry ? { score: entry.score } : {}),
+    ...('maxScore' in entry ? { maxScore: entry.maxScore } : {}),
+    ...('blockType' in entry ? { blockType: entry.blockType } : {}),
+    ...('schedulingMode' in entry ? { schedulingMode: entry.schedulingMode } : {}),
+    ...('plannedDurationMinutes' in entry ? { plannedDurationMinutes: entry.plannedDurationMinutes } : {}),
+    ...('actualMinutes' in entry ? { actualMinutes: entry.actualMinutes } : {}),
+    ...('subjectId' in entry ? { subjectId: entry.subjectId } : {}),
+    ...('subjectName' in entry ? { subjectName: entry.subjectName } : {}),
+    ...('subjectCode' in entry ? { subjectCode: entry.subjectCode } : {}),
+    ...('subjectColor' in entry ? { subjectColor: entry.subjectColor } : {}),
+    ...('topicId' in entry && entry.topicId ? { topicId: entry.topicId } : {}),
+    ...('topicName' in entry && entry.topicName ? { topicName: entry.topicName } : {}),
+    ...('assessmentId' in entry && entry.assessmentId ? { assessmentId: entry.assessmentId } : {}),
+    ...('assessmentTitle' in entry && entry.assessmentTitle ? { assessmentTitle: entry.assessmentTitle } : {}),
+    ...('isTimed' in entry ? { isTimed: entry.isTimed } : {}),
   };
 }
 
 function toEvent(entry: CalendarEntry): EventInput {
   const isTimedPersonalEvent = entry.sourceType === 'personalEvent' && !entry.allDay;
-  const displayStatus = 'status' in entry && entry.status ? statusLabel[entry.status] : undefined;
-  const title = displayStatus && entry.sourceType !== 'personalEvent'
-    ? `${entry.title} · ${displayStatus}`
-    : entry.title;
+  const isTimedAssessment = entry.sourceType === 'academicAssessment' && entry.isTimed;
+  const isTimedStudyBlock = entry.sourceType === 'studyPlanBlock' && entry.schedulingMode === 'timed';
+
+  let title = entry.title;
+  if (entry.sourceType === 'academicAssessment') {
+    const weightageSuffix = entry.weightage !== null && entry.weightage !== undefined ? ` · ${entry.weightage}%` : '';
+    const subjectPrefix = entry.subjectCode ? `${entry.subjectCode}: ` : '';
+    title = `${subjectPrefix}${entry.title}${weightageSuffix}`;
+  } else if (entry.sourceType === 'studyPlanBlock') {
+    const subjectPrefix = entry.subjectCode ? `${entry.subjectCode}: ` : '';
+    title = `${subjectPrefix}${entry.title} (${entry.plannedDurationMinutes}m)`;
+  } else if (entry.sourceType !== 'personalEvent' && 'status' in entry && entry.status) {
+    const displayStatus = statusLabel[entry.status];
+    if (displayStatus) {
+      title = `${entry.title} · ${displayStatus}`;
+    }
+  }
+
+  const isTimed = isTimedPersonalEvent || isTimedAssessment || isTimedStudyBlock;
+
   return {
     id: entry.id,
     title,
-    ...(isTimedPersonalEvent
-      ? { start: entry.startAt, end: entry.endAt, allDay: false }
+    ...(isTimed && entry.startAt
+      ? { start: entry.startAt, end: entry.endAt ?? entry.startAt, allDay: false }
       : { start: entry.startDate, end: addDays(entry.endDate, 1), allDay: true }),
     classNames: eventClassNames(entry),
     ...(entry.color ? { backgroundColor: entry.color, borderColor: entry.color } : {}),
@@ -97,8 +172,6 @@ function weeklySummaryEvent(summary: CalendarRangeResult['weeklyHabitSummaries']
     id: `habit-summary:${summary.habitId}:${summary.weekStart}`,
     title: `${summary.habitName} · ${summary.completed}/${summary.target} this week`,
     start: summary.weekStart,
-    // List view renders multi-day events under every covered date. Anchor the
-    // weekly objective to its week start while retaining the full week in metadata.
     end: addDays(summary.weekStart, 1),
     allDay: true,
     classNames: eventClassNames(summaryMetadata),
@@ -149,9 +222,14 @@ export function calendarEntriesToEvents(result: CalendarRangeResult): EventInput
     groups.set(entry.startDate, group);
     return groups;
   }, new Map<string, HabitCalendarEntry[]>()).values()].map(habitGroupEvent);
-  const events = result.entries
+
+  // In accordance with Section 3.A: date_only study blocks do not occupy the all-day lane.
+  // They appear in the "Anytime" section of the selected day details.
+  const nonHabitEvents = result.entries
     .filter((entry) => entry.sourceType !== 'habit')
+    .filter((entry) => !(entry.sourceType === 'studyPlanBlock' && entry.schedulingMode === 'date_only'))
     .map(toEvent);
-  return [...events, ...habitGroups, ...result.weeklyHabitSummaries.map(weeklySummaryEvent)]
+
+  return [...nonHabitEvents, ...habitGroups, ...result.weeklyHabitSummaries.map(weeklySummaryEvent)]
     .sort((left, right) => String(left.start).localeCompare(String(right.start)) || String(left.id).localeCompare(String(right.id)));
 }

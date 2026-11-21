@@ -1,13 +1,32 @@
 import { z } from 'zod';
-import { DateKeySchema, type HabitSchedule, type PersonalEvent, type PlanningStatus, type Task } from '../../data/schemas';
+import {
+  DateKeySchema,
+  type AcademicAssessmentStatus,
+  type AcademicAssessmentType,
+  type HabitSchedule,
+  type PersonalEvent,
+  type PlanningStatus,
+  type StudyPlanBlockSchedulingMode,
+  type StudyPlanBlockStatus,
+  type StudyPlanBlockType,
+  type Subject,
+  type Task,
+} from '../../data/schemas';
 
-export const CalendarCategorySchema = z.enum(['tasks', 'habits', 'personalEvents']);
+export const CalendarCategorySchema = z.enum([
+  'tasks',
+  'habits',
+  'personalEvents',
+  'academicAssessments',
+  'studyPlanBlocks',
+]);
 export type CalendarCategory = z.infer<typeof CalendarCategorySchema>;
 
 export const CalendarRangeRequestSchema = z.object({
   from: DateKeySchema,
   to: DateKeySchema,
   categories: z.array(CalendarCategorySchema).optional(),
+  subjectId: z.string().trim().min(1).nullable().optional(),
 });
 export type CalendarRangeRequest = z.input<typeof CalendarRangeRequestSchema>;
 
@@ -33,6 +52,9 @@ export type TaskCalendarEntry = CalendarEntryBase & {
   status: Task['status'];
   planningStatus: PlanningStatus;
   priority: Task['priority'];
+  subjectId?: string | null;
+  topicId?: string | null;
+  assessmentId?: string | null;
 };
 
 export type HabitDayState =
@@ -65,7 +87,53 @@ export type PersonalEventCalendarEntry = CalendarEntryBase & {
   recurrenceOccurrenceDate?: string;
 };
 
-export type CalendarEntry = TaskCalendarEntry | HabitCalendarEntry | PersonalEventCalendarEntry;
+export type AcademicAssessmentCalendarEntry = CalendarEntryBase & {
+  sourceType: 'academicAssessment';
+  category: 'academicAssessments';
+  sourceCategory: AcademicAssessmentType;
+  assessmentType: AcademicAssessmentType;
+  subjectId: string;
+  subjectName?: string;
+  subjectCode?: string;
+  subjectColor?: string;
+  weightage: number | null;
+  status: AcademicAssessmentStatus;
+  score: number | null;
+  maxScore: number | null;
+  unitIds: string[];
+  topicIds: string[];
+  isTimed: boolean;
+  time?: string | null;
+  endTime?: string | null;
+};
+
+export type StudyPlanBlockCalendarEntry = CalendarEntryBase & {
+  sourceType: 'studyPlanBlock';
+  category: 'studyPlanBlocks';
+  sourceCategory: StudyPlanBlockType;
+  blockType: StudyPlanBlockType;
+  schedulingMode: StudyPlanBlockSchedulingMode;
+  subjectId: string;
+  subjectName?: string;
+  subjectCode?: string;
+  subjectColor?: string;
+  topicId: string | null;
+  topicName?: string;
+  assessmentId: string | null;
+  assessmentTitle?: string;
+  plannedDurationMinutes: number;
+  actualMinutes: number;
+  status: StudyPlanBlockStatus;
+  startTime?: string | null;
+  endTime?: string | null;
+};
+
+export type CalendarEntry =
+  | TaskCalendarEntry
+  | HabitCalendarEntry
+  | PersonalEventCalendarEntry
+  | AcademicAssessmentCalendarEntry
+  | StudyPlanBlockCalendarEntry;
 
 export type WeeklyHabitSummary = {
   habitId: string;
@@ -81,7 +149,9 @@ export type WeeklyHabitSummary = {
 export type CalendarRangeResult = {
   range: { from: string; to: string };
   categories: CalendarCategory[];
+  subjectId?: string | null;
   entries: CalendarEntry[];
   habitDays: HabitCalendarEntry[];
   weeklyHabitSummaries: WeeklyHabitSummary[];
+  subjects?: Subject[];
 };

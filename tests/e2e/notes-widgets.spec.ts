@@ -244,7 +244,8 @@ test.describe('Personal Content Domain & Widgets (Stage 2C)', () => {
     await expect(page.locator('.alp-sticky-note-card')).toBeVisible();
     await expect(page.locator('.alp-sticky-note-card').getByLabel('Sticky note title')).toHaveValue('Created from Library');
 
-    // 6. Delete note permanently from widget
+    // 6. Delete note permanently from widget via More options menu
+    await page.locator('.alp-sticky-note-card').getByLabel('More options').click();
     await page.locator('.alp-sticky-note-card').getByLabel('Delete note permanently').click();
     await expect(page.getByText('Delete this note permanently?')).toBeVisible();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();

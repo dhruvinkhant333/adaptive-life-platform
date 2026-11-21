@@ -198,11 +198,12 @@ export function WidgetContent({ widget, data, tasks, completedToday, scheduledTo
     return () => window.clearInterval(timer);
   }, [active?.status]);
   const focusRemaining = active ? Math.max(0, active.durationMs - Math.max(0, (active.status === 'paused' && active.pausedAt !== null ? active.pausedAt : tick) - active.startedAt - active.pausedTotalMs)) : 0;
+  const { refreshFocus, showError } = data;
   useEffect(() => {
     if (active?.status === 'running' && focusRemaining === 0) {
-      void data.refreshFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
+      void refreshFocus().catch((e) => showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
     }
-  }, [active?.status, focusRemaining]);
+  }, [active?.status, focusRemaining, refreshFocus, showError]);
   const [minute, second] = [Math.floor(focusRemaining / 60_000), Math.floor((focusRemaining % 60_000) / 1000)];
   const habitLogs = data.habitLogs;
   const todayHabits = scheduledHabits;

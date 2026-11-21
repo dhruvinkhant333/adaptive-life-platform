@@ -65,6 +65,7 @@ describe('project and task data foundation', () => {
     await migrated.open();
     expect(await migrated.tasks.get('existing-task')).toEqual({
       ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
+      subjectId: null, topicId: null, assessmentId: null,
     });
     expect(await migrated.habits.get('existing-habit')).toEqual({ ...oldHabit, description: '', updatedAt: oldHabit.createdAt });
     expect(await migrated.habitLogs.get('existing-habit:2026-11-06')).toMatchObject({ habitId: 'existing-habit' });
@@ -116,6 +117,7 @@ describe('project and task data foundation', () => {
     await migrated.open();
     expect(await migrated.tasks.get(oldTask.id)).toEqual({
       ...oldTask, planningStatus: 'planned', projectId: null, startDate: null, description: '', tags: [],
+      subjectId: null, topicId: null, assessmentId: null,
     });
     expect(await migrated.habits.get(oldHabit.id)).toEqual({ ...oldHabit, description: '', updatedAt: oldHabit.createdAt });
     expect(await migrated.habitLogs.get(habitLog.id)).toEqual(habitLog);
@@ -123,7 +125,7 @@ describe('project and task data foundation', () => {
       type: 'daily', effectiveFrom: habitLog.date, effectiveTo: null,
     });
     expect(await migrated.focusSessions.get(focusSession.id)).toEqual({
-      ...focusSession, linkedTaskId: null, subjectId: null,
+      ...focusSession, linkedTaskId: null, subjectId: null, topicId: null, studyBlockId: null,
     });
     expect(await migrated.preferences.get('prefs')).toEqual({ ...preferences, showCompletedTasks: false });
     expect(await migrated.layouts.get(layout.id)).toEqual(layout);
@@ -310,7 +312,7 @@ describe('project and task data foundation', () => {
     const savedLayout = await source.layouts.get(layout.id);
     const backup = await source.backup.exportData();
     expect(BackupFileSchema.parse(backup)).toMatchObject({
-      version: 8,
+      version: 11,
       data: {
         projects: [expect.objectContaining({ id: project.id, status: 'archived' })],
         tasks: [expect.objectContaining({

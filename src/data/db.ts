@@ -1,5 +1,12 @@
 import Dexie, { type Table } from 'dexie';
-import { DateKeySchema, HabitSchema, type FocusSession, type Habit, type HabitLog, type HabitSchedule, type Layout, type NoteRecord, type PersonalEvent, type Preferences, type Project, type Routine, type RoutineItem, type Task } from './schemas';
+import {
+  DateKeySchema, HabitSchema,
+  type FocusSession, type Habit, type HabitLog, type HabitSchedule, type Layout,
+  type NoteRecord, type PersonalEvent, type Preferences, type Project, type Routine,
+  type RoutineItem, type Task,
+  type AcademicProfile, type Subject, type SyllabusUnit, type SyllabusTopic,
+  type AcademicAssessment, type StudyPlanBlock,
+} from './schemas';
 import { toDateKey } from '../utils/dates';
 import { legacyHabitSchedule } from '../utils/habitSchedules';
 
@@ -21,6 +28,12 @@ export class AppDB extends Dexie {
   routineItems!: Table<RoutineItem, string>;
   personalEvents!: Table<PersonalEvent, string>;
   notes!: Table<NoteRecord, string>;
+  academicProfiles!: Table<AcademicProfile, string>;
+  subjects!: Table<Subject, string>;
+  syllabusUnits!: Table<SyllabusUnit, string>;
+  syllabusTopics!: Table<SyllabusTopic, string>;
+  academicAssessments!: Table<AcademicAssessment, string>;
+  studyPlanBlocks!: Table<StudyPlanBlock, string>;
 
   constructor(name = 'adaptive-life') {
     super(name);
@@ -147,6 +160,94 @@ export class AppDB extends Dexie {
       routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
       personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
       notes: 'id, type, pinned, color, createdAt, updatedAt, [type+updatedAt], [type+pinned]',
+    });
+    this.version(9).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, [planningStatus+status], [projectId+status], [projectId+dueDate]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId, subjectId, topicId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+      notes: 'id, type, pinned, color, subjectId, topicId, createdAt, updatedAt, [type+updatedAt], [type+pinned], [subjectId+topicId]',
+
+      academicProfiles: 'id, currentSemester, createdAt, updatedAt',
+      subjects: 'id, profileId, semester, status, createdAt, updatedAt, [profileId+semester], [profileId+status]',
+      syllabusUnits: 'id, subjectId, unitNumber, createdAt, [subjectId+unitNumber]',
+      syllabusTopics: 'id, unitId, subjectId, position, masteryState, [unitId+position], [subjectId+masteryState]',
+    }).upgrade(async (transaction) => {
+      await transaction.table('focusSessions').toCollection().modify((session: Record<string, unknown>) => {
+        session.topicId ??= null;
+      });
+      await transaction.table('notes').toCollection().modify((note: Record<string, unknown>) => {
+        note.topicId ??= null;
+      });
+    });
+    this.version(10).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, subjectId, topicId, assessmentId, [planningStatus+status], [projectId+status], [projectId+dueDate], [subjectId+status], [assessmentId+status]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId, subjectId, topicId, studyBlockId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+      notes: 'id, type, pinned, color, subjectId, topicId, createdAt, updatedAt, [type+updatedAt], [type+pinned], [subjectId+topicId]',
+
+      academicProfiles: 'id, currentSemester, createdAt, updatedAt',
+      subjects: 'id, profileId, semester, status, createdAt, updatedAt, [profileId+semester], [profileId+status]',
+      syllabusUnits: 'id, subjectId, unitNumber, createdAt, [subjectId+unitNumber]',
+      syllabusTopics: 'id, unitId, subjectId, position, masteryState, [unitId+position], [subjectId+masteryState]',
+
+      academicAssessments: 'id, subjectId, date, type, status, createdAt, [subjectId+date], [subjectId+status], [subjectId+type]',
+      studyPlanBlocks: 'id, subjectId, topicId, assessmentId, date, status, blockType, createdAt, [subjectId+date], [date+status], [topicId+status]',
+    }).upgrade(async (transaction) => {
+      await transaction.table('focusSessions').toCollection().modify((session: Record<string, unknown>) => {
+        session.studyBlockId ??= null;
+      });
+      await transaction.table('tasks').toCollection().modify((task: Record<string, unknown>) => {
+        task.subjectId ??= null;
+        task.topicId ??= null;
+        task.assessmentId ??= null;
+      });
+    });
+    this.version(11).stores({
+      tasks: 'id, status, dueDate, category, createdAt, projectId, startDate, planningStatus, subjectId, topicId, assessmentId, [planningStatus+status], [projectId+status], [projectId+dueDate], [subjectId+status], [assessmentId+status]',
+      habits: 'id, archived, updatedAt',
+      habitLogs: 'id, habitId, date',
+      focusSessions: 'id, status, startedAt, linkedTaskId, subjectId, topicId, studyBlockId',
+      preferences: 'id',
+      layouts: 'id, presetKey',
+      projects: 'id, status, name, createdAt, updatedAt, archivedAt',
+      habitSchedules: 'id, habitId, effectiveFrom, effectiveTo, [habitId+effectiveFrom]',
+      routines: 'id, archived, orderingMode, createdAt, updatedAt',
+      routineItems: 'id, routineId, habitId, position, [routineId+position], &[routineId+habitId]',
+      personalEvents: 'id, startDate, endDate, category, type, timeZone, recurrence.type',
+      notes: 'id, type, pinned, color, subjectId, topicId, createdAt, updatedAt, [type+updatedAt], [type+pinned], [subjectId+topicId]',
+
+      academicProfiles: 'id, currentSemester, createdAt, updatedAt',
+      subjects: 'id, profileId, semester, status, createdAt, updatedAt, [profileId+semester], [profileId+status]',
+      syllabusUnits: 'id, subjectId, unitNumber, createdAt, [subjectId+unitNumber]',
+      syllabusTopics: 'id, unitId, subjectId, position, masteryState, [unitId+position], [subjectId+masteryState]',
+
+      academicAssessments: 'id, subjectId, date, type, status, createdAt, [subjectId+date], [subjectId+status], [subjectId+type]',
+      studyPlanBlocks: 'id, subjectId, topicId, assessmentId, date, status, blockType, schedulingMode, createdAt, [subjectId+date], [date+status], [topicId+status], [schedulingMode+date]',
+    }).upgrade(async (transaction) => {
+      await transaction.table('studyPlanBlocks').toCollection().modify((block: Record<string, unknown>) => {
+        if (block.startTime && block.endTime) {
+          block.schedulingMode ??= 'timed';
+        } else {
+          block.schedulingMode ??= 'date_only';
+        }
+        block.timeZone ??= null;
+      });
     });
   }
 }

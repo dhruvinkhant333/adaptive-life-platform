@@ -1,12 +1,26 @@
 import type {
-  Habit, HabitLog, HabitSchedule, PersonalEvent, Task,
+  AcademicAssessment,
+  Habit,
+  HabitLog,
+  HabitSchedule,
+  PersonalEvent,
+  StudyPlanBlock,
+  Subject,
+  SyllabusTopic,
+  Task,
 } from '../../data/schemas';
 import { addDays, weekStartDateKey } from '../../utils/dates';
 import { habitScheduleAppliesOnDate, validateHabitScheduleHistory } from '../../utils/habitSchedules';
 import { weeklyProgress } from '../../utils/habits';
 import { personalEventOccurrences } from '../../utils/personalEvents';
 import type {
-  CalendarEntry, HabitCalendarEntry, HabitDayState, PersonalEventCalendarEntry, TaskCalendarEntry,
+  AcademicAssessmentCalendarEntry,
+  CalendarEntry,
+  HabitCalendarEntry,
+  HabitDayState,
+  PersonalEventCalendarEntry,
+  StudyPlanBlockCalendarEntry,
+  TaskCalendarEntry,
   WeeklyHabitSummary,
 } from './types';
 
@@ -29,6 +43,9 @@ export function projectTask(task: Task): TaskCalendarEntry | undefined {
     status: task.status,
     planningStatus: task.planningStatus,
     priority: task.priority,
+    ...(task.subjectId ? { subjectId: task.subjectId } : {}),
+    ...(task.topicId ? { topicId: task.topicId } : {}),
+    ...(task.assessmentId ? { assessmentId: task.assessmentId } : {}),
   };
 }
 
@@ -211,6 +228,96 @@ export function projectPersonalEvents(
     }
   }
   return entries;
+}
+
+export function projectAcademicAssessment(
+  assessment: AcademicAssessment,
+  subjects: readonly Subject[] = [],
+): AcademicAssessmentCalendarEntry {
+  const subject = subjects.find((s) => s.id === assessment.subjectId);
+  const isTimed = assessment.time !== null;
+  const startAt = isTimed ? `${assessment.date}T${assessment.time}:00` : undefined;
+  const endAt = isTimed && assessment.endTime ? `${assessment.date}T${assessment.endTime}:00` : undefined;
+
+  return {
+    id: `academic-assessment:${assessment.id}`,
+    sourceType: 'academicAssessment',
+    sourceId: assessment.id,
+    title: assessment.title,
+    ...(assessment.description ? { description: assessment.description } : {}),
+    category: 'academicAssessments',
+    sourceCategory: assessment.type,
+    assessmentType: assessment.type,
+    subjectId: assessment.subjectId,
+    ...(subject?.name ? { subjectName: subject.name } : {}),
+    ...(subject?.code ? { subjectCode: subject.code } : {}),
+    ...(subject?.color ? { subjectColor: subject.color, color: subject.color } : {}),
+    weightage: assessment.weightage,
+    status: assessment.status,
+    score: assessment.score,
+    maxScore: assessment.maxScore,
+    unitIds: assessment.unitIds,
+    topicIds: assessment.topicIds,
+    startDate: assessment.date,
+    endDate: assessment.date,
+    allDay: !isTimed,
+    isTimed,
+    ...(isTimed ? {
+      startAt,
+      ...(endAt ? { endAt } : {}),
+      ...(assessment.timeZone ? { timeZone: assessment.timeZone } : {}),
+    } : {}),
+    time: assessment.time,
+    endTime: assessment.endTime,
+  };
+}
+
+export function projectStudyPlanBlock(
+  block: StudyPlanBlock,
+  subjects: readonly Subject[] = [],
+  topics: readonly SyllabusTopic[] = [],
+  assessments: readonly AcademicAssessment[] = [],
+): StudyPlanBlockCalendarEntry {
+  const subject = subjects.find((s) => s.id === block.subjectId);
+  const topic = block.topicId ? topics.find((t) => t.id === block.topicId) : undefined;
+  const assessment = block.assessmentId ? assessments.find((a) => a.id === block.assessmentId) : undefined;
+  const isTimed = block.schedulingMode === 'timed' && block.startTime !== null && block.endTime !== null;
+  const isAllDay = block.schedulingMode === 'all_day';
+  const startAt = isTimed ? `${block.date}T${block.startTime}:00` : undefined;
+  const endAt = isTimed ? `${block.date}T${block.endTime}:00` : undefined;
+
+  return {
+    id: `study-block:${block.id}`,
+    sourceType: 'studyPlanBlock',
+    sourceId: block.id,
+    title: block.title,
+    ...(block.notes ? { description: block.notes } : {}),
+    category: 'studyPlanBlocks',
+    sourceCategory: block.blockType,
+    blockType: block.blockType,
+    schedulingMode: block.schedulingMode,
+    subjectId: block.subjectId,
+    ...(subject?.name ? { subjectName: subject.name } : {}),
+    ...(subject?.code ? { subjectCode: subject.code } : {}),
+    ...(subject?.color ? { subjectColor: subject.color, color: subject.color } : {}),
+    topicId: block.topicId,
+    ...(topic?.title ? { topicName: topic.title } : {}),
+    assessmentId: block.assessmentId,
+    ...(assessment?.title ? { assessmentTitle: assessment.title } : {}),
+    plannedDurationMinutes: block.plannedDurationMinutes,
+    actualMinutes: block.actualMinutes,
+    status: block.status,
+    startDate: block.date,
+    endDate: block.date,
+    allDay: isAllDay,
+    ...(isTimed ? {
+      startAt,
+      endAt,
+      ...(block.timeZone ? { timeZone: block.timeZone } : {}),
+    } : {}),
+    startTime: block.startTime,
+    endTime: block.endTime,
+  };
 }
 
 export function sortCalendarEntries(entries: readonly CalendarEntry[]): CalendarEntry[] {

@@ -6,7 +6,7 @@ import { contrastRatio, readableOn } from '../utils/contrast';
 import { buildSearchItems as buildSearchItemsWithWidgets } from '../utils/search';
 
 const items = buildSearchItems({
-  tasks: [{ id: '1', title: 'Focus on lab report', planningStatus: 'planned', priority: 'high', category: 'academic', dueDate: null, status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1, projectId: null, startDate: null, description: '', tags: [] }],
+  tasks: [{ id: '1', title: 'Focus on lab report', planningStatus: 'planned', priority: 'high', category: 'academic', dueDate: null, status: 'open', completedAt: null, subtasks: [], createdAt: 1, updatedAt: 1, projectId: null, startDate: null, description: '', tags: [], subjectId: null, topicId: null, assessmentId: null }],
   habits: [{ id: 'h', name: 'Focus reading', description: '', frequency: 'daily', weeklyTarget: 7, archived: false, createdAt: 1, updatedAt: 1 }],
   modules: MODULES, academics: SAMPLE_ACADEMICS,
 });
@@ -36,8 +36,8 @@ describe('navigation data', () => {
     expect(visibleModules(['community']).some((m) => m.id === 'community')).toBe(false);
   });
   it('keeps desktop Today and Discover while honoring hidden core modules', () => {
-    expect(DESKTOP_NAV.map((n) => n.path)).toEqual(['/', '/plan', '/plan/calendar', '/habits', '/focus', '/discover']);
-    expect(visibleDesktopNav(['plan', 'habits']).map((n) => n.path)).toEqual(['/', '/plan/calendar', '/focus', '/discover']);
+    expect(DESKTOP_NAV.map((n) => n.path)).toEqual(['/', '/plan', '/plan/calendar', '/habits', '/focus', '/learn', '/discover']);
+    expect(visibleDesktopNav(['plan', 'habits']).map((n) => n.path)).toEqual(['/', '/plan/calendar', '/focus', '/learn', '/discover']);
   });
 });
 describe('contrast', () => {

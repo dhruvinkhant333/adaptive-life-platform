@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { Pin, Trash2, X, Check, CopyPlus, ClipboardCopy } from 'lucide-react';
+import { Pin, Trash2, X, Check, CopyPlus, ClipboardCopy, MoreHorizontal } from 'lucide-react';
 import type { NoteRecord, StickyColor } from '../../../data/schemas';
 
 const STICKY_COLORS: { id: StickyColor; label: string }[] = [
@@ -34,34 +34,39 @@ export function StickyNoteWidget({
   const [content, setContent] = useState(note.content);
   const [color, setColor] = useState<StickyColor>(note.color as StickyColor || 'yellow');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [copied, setCopied] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const debounceTimerRef = useRef<number | null>(null);
 
   const titleRef = useRef(note.title);
   const contentRef = useRef(note.content);
   const colorRef = useRef<StickyColor>((note.color as StickyColor) || 'yellow');
 
-  const lastSyncedTitleRef = useRef(note.title);
-  const lastSyncedContentRef = useRef(note.content);
-  const lastSyncedColorRef = useRef(note.color);
+  const prevPropTitleRef = useRef(note.title);
+  const prevPropContentRef = useRef(note.content);
+  const prevPropColorRef = useRef(note.color);
 
   useEffect(() => {
-    if (note.title !== lastSyncedTitleRef.current) {
+    if (note.title !== prevPropTitleRef.current && note.title !== titleRef.current) {
       titleRef.current = note.title;
       setTitle(note.title);
-      lastSyncedTitleRef.current = note.title;
     }
-    if (note.content !== lastSyncedContentRef.current) {
+    prevPropTitleRef.current = note.title;
+
+    if (note.content !== prevPropContentRef.current && note.content !== contentRef.current) {
       contentRef.current = note.content;
       setContent(note.content);
-      lastSyncedContentRef.current = note.content;
     }
-    if (note.color !== lastSyncedColorRef.current) {
+    prevPropContentRef.current = note.content;
+
+    if (note.color !== prevPropColorRef.current) {
       const nextColor = (note.color as StickyColor) || 'yellow';
       colorRef.current = nextColor;
       setColor(nextColor);
-      lastSyncedColorRef.current = note.color;
     }
+    prevPropColorRef.current = note.color;
   }, [note.title, note.content, note.color]);
 
   useEffect(() => {
@@ -73,27 +78,33 @@ export function StickyNoteWidget({
   }, []);
 
   const triggerSave = (newTitle: string, newContent: string, newColor: StickyColor) => {
-    lastSyncedTitleRef.current = newTitle;
-    lastSyncedContentRef.current = newContent;
-    lastSyncedColorRef.current = newColor;
+    setSaveStatus('saving');
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
     }
-    debounceTimerRef.current = window.setTimeout(() => {
-      void onUpdate(note.id, { title: newTitle, content: newContent, color: newColor });
+    debounceTimerRef.current = window.setTimeout(async () => {
+      try {
+        await onUpdate(note.id, { title: newTitle, content: newContent, color: newColor });
+        setSaveStatus('saved');
+      } catch {
+        setSaveStatus('error');
+      }
     }, 350);
   };
 
-  const handleBlur = () => {
+  const handleBlur = async () => {
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-    lastSyncedTitleRef.current = titleRef.current;
-    lastSyncedContentRef.current = contentRef.current;
-    lastSyncedColorRef.current = colorRef.current;
     if (titleRef.current !== note.title || contentRef.current !== note.content || colorRef.current !== note.color) {
-      void onUpdate(note.id, { title: titleRef.current, content: contentRef.current, color: colorRef.current });
+      setSaveStatus('saving');
+      try {
+        await onUpdate(note.id, { title: titleRef.current, content: contentRef.current, color: colorRef.current });
+        setSaveStatus('saved');
+      } catch {
+        setSaveStatus('error');
+      }
     }
   };
 
@@ -114,7 +125,7 @@ export function StickyNoteWidget({
   const handleColorChange = (newColor: StickyColor) => {
     colorRef.current = newColor;
     setColor(newColor);
-    lastSyncedColorRef.current = newColor;
+    prevPropColorRef.current = newColor;
     void onUpdate(note.id, { title: titleRef.current, content: contentRef.current, color: newColor });
   };
 
@@ -136,6 +147,26 @@ export function StickyNoteWidget({
     setIsConfirmingDelete(false);
     await onDelete(note.id);
   };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
   return (
     <div
@@ -169,41 +200,70 @@ export function StickyNoteWidget({
           <button
             type="button"
             className="alp-note-btn"
-            aria-label="Copy note text"
-            title="Copy note text"
-            onClick={handleCopy}
-          >
-            {copied ? <Check size={13} /> : <ClipboardCopy size={13} />}
-          </button>
-          {onDuplicate && (
-            <button
-              type="button"
-              className="alp-note-btn"
-              aria-label="Duplicate note"
-              title="Duplicate note"
-              onClick={() => void onDuplicate(note)}
-            >
-              <CopyPlus size={13} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="alp-note-btn"
             aria-label="Remove note from dashboard"
             title="Remove from dashboard (retained in library)"
             onClick={onDetach}
           >
             <X size={13} />
           </button>
-          <button
-            type="button"
-            className="alp-note-btn"
-            aria-label="Delete note permanently"
-            title="Delete note permanently"
-            onClick={() => setIsConfirmingDelete(true)}
-          >
-            <Trash2 size={13} />
-          </button>
+          <div style={{ position: 'relative' }} ref={menuRef}>
+            <button
+              type="button"
+              className={`alp-note-btn ${menuOpen ? 'is-active' : ''}`}
+              aria-label="More options"
+              title="More options"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <MoreHorizontal size={13} />
+            </button>
+            {menuOpen && (
+              <div className="alp-note-menu-popover" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="alp-note-menu-item"
+                  aria-label="Copy note text"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleCopy();
+                  }}
+                >
+                  {copied ? <Check size={14} /> : <ClipboardCopy size={14} />}
+                  <span>{copied ? 'Copied!' : 'Copy note text'}</span>
+                </button>
+                {onDuplicate && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="alp-note-menu-item"
+                    aria-label="Duplicate note"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void onDuplicate(note);
+                    }}
+                  >
+                    <CopyPlus size={14} />
+                    <span>Duplicate note</span>
+                  </button>
+                )}
+                <div className="alp-note-menu-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="alp-note-menu-item alp-note-menu-item--danger"
+                  aria-label="Delete note permanently"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setIsConfirmingDelete(true);
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>Delete note permanently</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -257,7 +317,24 @@ export function StickyNoteWidget({
                 />
               ))}
             </div>
-            <span>{content.length > 0 ? `${content.length.toLocaleString()} / 2,000` : ''}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span
+                className={`alp-note-save-status status-${saveStatus}`}
+                style={{
+                  fontSize: '8.5px',
+                  color: saveStatus === 'error' ? 'var(--warn)' : 'var(--muted)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                }}
+                aria-live="polite"
+              >
+                {saveStatus === 'saving' && '● Saving…'}
+                {saveStatus === 'saved' && '✓ Saved'}
+                {saveStatus === 'error' && '⚠ Failed'}
+              </span>
+              <span>{content.length > 0 ? `${content.length.toLocaleString()} / 2,000` : ''}</span>
+            </div>
           </div>
         </>
       )}

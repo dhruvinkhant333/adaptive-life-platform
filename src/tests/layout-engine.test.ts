@@ -542,8 +542,8 @@ describe('Backup Round-Trip Verification (Dexie v7 & Backup v7 Compatibility)', 
     const sourceDb = new AppDB(`real-backup-source-${Math.random()}`);
     const source = createRepositories(sourceDb);
 
-    // Verify Dexie database version is 8
-    expect(sourceDb.verno).toBe(8);
+    // Verify Dexie database version is 11
+    expect(sourceDb.verno).toBe(11);
 
     // 1. Save legacy layout without grid coordinates
     await source.layouts.save({
@@ -584,13 +584,13 @@ describe('Backup Round-Trip Verification (Dexie v7 & Backup v7 Compatibility)', 
 
     // 4. Real backup export
     const backup = await source.backup.exportData();
-    expect(backup.version).toBe(8);
+    expect(backup.version).toBe(11);
     expect(backup.data.layouts.length).toBe(3);
 
     // 5. Real target database import preview
     const targetDb = new AppDB(`real-backup-target-${Math.random()}`);
     const target = createRepositories(targetDb);
-    expect(targetDb.verno).toBe(8);
+    expect(targetDb.verno).toBe(11);
 
     const preview = await target.backup.previewImport(backup);
     expect(preview.added.layouts).toBe(3);
@@ -615,7 +615,7 @@ describe('Backup Round-Trip Verification (Dexie v7 & Backup v7 Compatibility)', 
 
     // 8. Re-export and verify consistency
     const reExported = await target.backup.exportData();
-    expect(reExported.version).toBe(8);
+    expect(reExported.version).toBe(11);
     expect(reExported.data.layouts.length).toBe(3);
     expect(reExported.data.layouts.map((l) => l.id)).toEqual(backup.data.layouts.map((l) => l.id));
   });

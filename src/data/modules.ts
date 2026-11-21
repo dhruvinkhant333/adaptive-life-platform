@@ -5,7 +5,7 @@ export const MODULES: ModuleInfo[] = [
   { id: 'plan', label: 'Plan & Organize', path: '/plan', description: 'Tasks, due dates, priorities and subtasks.', implemented: true, group: 'Workspace' },
   { id: 'focus', label: 'Focus', path: '/focus', description: 'A timer that survives reloads, with session history.', implemented: true, group: 'Workspace' },
   { id: 'habits', label: 'Habits & Routines', path: '/habits', description: 'Daily and weekly habits with dated check-ins.', implemented: true, group: 'Build' },
-  { id: 'learn', label: 'Learn & Academics', path: '/learn', description: 'Subjects, exams and revision. Preview only.', implemented: false, group: 'Build' },
+  { id: 'learn', label: 'Learn & Academics', path: '/learn', description: 'Subjects, syllabus units, and topic-level mastery.', implemented: true, group: 'Build' },
   { id: 'progress', label: 'Progress & Reflection', path: '/progress', description: 'Weekly review and trends. Preview only.', implemented: false, group: 'Build' },
   { id: 'community', label: 'Community', path: '/community', description: 'Optional study groups. Not built yet.', implemented: false, group: 'Connect' },
   { id: 'space', label: 'Progression & Personal Space', path: '/space', description: 'Optional XP and achievements. Preview only.', implemented: false, group: 'More' },
@@ -25,6 +25,7 @@ export const DESKTOP_NAV = [
   { id: 'calendar', label: 'Calendar', path: '/plan/calendar', moduleId: null },
   { id: 'habits', label: 'Habits', path: '/habits', moduleId: 'habits' },
   { id: 'focus', label: 'Focus', path: '/focus', moduleId: 'focus' },
+  { id: 'learn', label: 'Learn', path: '/learn', moduleId: 'learn' },
   { id: 'discover', label: 'Discover', path: '/discover', moduleId: null },
 ] as const;
 export const visibleDesktopNav = (hidden: ModuleId[]) =>

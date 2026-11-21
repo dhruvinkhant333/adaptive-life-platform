@@ -3,6 +3,13 @@ import type {
   Project, ProjectInput, ProjectUpdate, Routine, RoutineInput, RoutineItem, RoutineUpdate, Task, TaskInput,
   PersonalEvent, PersonalEventInput, PersonalEventUpdate,
   NoteRecord, NoteCreateInput, NoteUpdateInput, NoteType,
+  AcademicProfile, AcademicProfileInput, AcademicProfileUpdate,
+  Subject, SubjectInput, SubjectUpdate,
+  SyllabusUnit, SyllabusUnitInput, SyllabusUnitUpdate,
+  SyllabusTopic, SyllabusTopicInput, SyllabusTopicUpdate,
+  TopicMasteryTransitionInput,
+  AcademicAssessment, AcademicAssessmentInput, AcademicAssessmentUpdate,
+  StudyPlanBlock, StudyPlanBlockInput, StudyPlanBlockUpdate,
 } from '../schemas';
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
@@ -12,7 +19,7 @@ export interface TaskRepository {
   /** Returns tasks whose inclusive start/due date interval overlaps the requested range. */
   listWithinRange(fromDate: string, toDate: string): Promise<Task[]>;
   create(input: TaskInput): Promise<Task>;
-  update(id: string, patch: Partial<Pick<Task, 'title' | 'planningStatus' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags' | 'subtasks'>>): Promise<Task>;
+  update(id: string, patch: Partial<Pick<Task, 'title' | 'planningStatus' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags' | 'subtasks' | 'subjectId' | 'topicId' | 'assessmentId'>>): Promise<Task>;
   setStatus(id: string, status: Task['status']): Promise<Task>;
   toggleSubtask(id: string, subtaskId: string): Promise<Task>;
   remove(id: string): Promise<void>;
@@ -119,6 +126,60 @@ export interface BackupRepository {
   previewImport(input: unknown): Promise<ImportReport>;
   importData(input: unknown): Promise<ImportReport>;
 }
+export interface AcademicRepository {
+  getProfile(): Promise<AcademicProfile | undefined>;
+  getProfileById(id: string): Promise<AcademicProfile | undefined>;
+  saveProfile(input: AcademicProfileInput): Promise<AcademicProfile>;
+  updateProfile(id: string, patch: AcademicProfileUpdate): Promise<AcademicProfile>;
+  deleteProfile(id: string): Promise<void>;
+
+  listSubjects(profileId?: string): Promise<Subject[]>;
+  getSubject(id: string): Promise<Subject | undefined>;
+  createSubject(input: SubjectInput): Promise<Subject>;
+  updateSubject(id: string, patch: SubjectUpdate): Promise<Subject>;
+  deleteSubject(id: string): Promise<void>;
+
+  listUnits(subjectId: string): Promise<SyllabusUnit[]>;
+  getUnit(id: string): Promise<SyllabusUnit | undefined>;
+  createUnit(input: SyllabusUnitInput): Promise<SyllabusUnit>;
+  updateUnit(id: string, patch: SyllabusUnitUpdate): Promise<SyllabusUnit>;
+  deleteUnit(id: string): Promise<void>;
+  reorderUnits(subjectId: string, orderedUnitIds: string[]): Promise<SyllabusUnit[]>;
+
+  listTopics(unitId: string): Promise<SyllabusTopic[]>;
+  listTopicsForSubject(subjectId: string): Promise<SyllabusTopic[]>;
+  getTopic(id: string): Promise<SyllabusTopic | undefined>;
+  createTopic(input: SyllabusTopicInput): Promise<SyllabusTopic>;
+  updateTopic(id: string, patch: SyllabusTopicUpdate): Promise<SyllabusTopic>;
+  deleteTopic(id: string): Promise<void>;
+  reorderTopics(unitId: string, orderedTopicIds: string[]): Promise<SyllabusTopic[]>;
+  moveTopic(topicId: string, targetUnitId: string, targetPosition?: number): Promise<SyllabusTopic>;
+
+  setTopicMastery(topicId: string, input: TopicMasteryTransitionInput): Promise<SyllabusTopic>;
+  setTopicConfidence(topicId: string, confidence: number): Promise<SyllabusTopic>;
+
+  getSubjectHierarchy(subjectId: string): Promise<{
+    subject: Subject;
+    units: Array<SyllabusUnit & { topics: SyllabusTopic[] }>;
+  } | undefined>;
+
+  // --- Academic Assessment ---
+  listAssessments(subjectId?: string): Promise<AcademicAssessment[]>;
+  listAssessmentsWithin(fromDate: string, toDate: string): Promise<AcademicAssessment[]>;
+  getAssessment(id: string): Promise<AcademicAssessment | undefined>;
+  createAssessment(input: AcademicAssessmentInput): Promise<AcademicAssessment>;
+  updateAssessment(id: string, patch: AcademicAssessmentUpdate): Promise<AcademicAssessment>;
+  deleteAssessment(id: string): Promise<void>;
+
+  // --- Study Plan Block ---
+  listStudyBlocks(subjectId?: string): Promise<StudyPlanBlock[]>;
+  listStudyBlocksWithin(fromDate: string, toDate: string): Promise<StudyPlanBlock[]>;
+  getStudyBlock(id: string): Promise<StudyPlanBlock | undefined>;
+  createStudyBlock(input: StudyPlanBlockInput): Promise<StudyPlanBlock>;
+  updateStudyBlock(id: string, patch: StudyPlanBlockUpdate): Promise<StudyPlanBlock>;
+  deleteStudyBlock(id: string): Promise<void>;
+  recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock>;
+}
 export interface Repositories {
   tasks: TaskRepository;
   projects: ProjectRepository;
@@ -132,4 +193,5 @@ export interface Repositories {
   layouts: LayoutRepository;
   notes: NoteRepository;
   backup: BackupRepository;
+  academic: AcademicRepository;
 }
