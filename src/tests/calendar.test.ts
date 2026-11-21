@@ -354,3 +354,254 @@ describe('calendar retrieval on empty stores', () => {
     });
   });
 });
+
+describe('academic calendar integration & pure projections', () => {
+  it('projects timed and date-only academic assessments with subject metadata', async () => {
+    const { repositories } = fresh();
+    const profile = await repositories.academic.saveProfile({
+      institution: 'ETH Zurich', degree: 'Computer Science', currentSemester: 1, totalSemesters: 6,
+    });
+    const subject = await repositories.academic.createSubject({
+      profileId: profile.id, name: 'Distributed Systems', code: 'CS-401', color: '#0284c7', semester: 1,
+    });
+
+    // Timed exam
+    const exam = await repositories.academic.createAssessment({
+      subjectId: subject.id,
+      title: 'Final Exam',
+      type: 'exam',
+      date: '2026-11-20',
+      time: '09:00',
+      endTime: '12:00',
+      timeZone: 'Europe/Zurich',
+      weightage: 50,
+      maxScore: 100,
+    });
+
+    // Date-only assignment milestone
+    const assignment = await repositories.academic.createAssessment({
+      subjectId: subject.id,
+      title: 'Lab 3 Raft Implementation',
+      type: 'assignment',
+      date: '2026-11-22',
+      weightage: 20,
+    });
+
+    const result = await getCalendarRange(repositories, { from: '2026-11-20', to: '2026-11-25' });
+    const assessmentEntries = result.entries.filter((e) => e.sourceType === 'academicAssessment');
+    expect(assessmentEntries).toHaveLength(2);
+
+    const projectedExam = assessmentEntries.find((e) => e.sourceId === exam.id);
+    expect(projectedExam).toMatchObject({
+      title: 'Final Exam',
+      sourceType: 'academicAssessment',
+      category: 'academicAssessments',
+      assessmentType: 'exam',
+      startDate: '2026-11-20',
+      endDate: '2026-11-20',
+      allDay: false,
+      isTimed: true,
+      startAt: '2026-11-20T09:00:00',
+      endAt: '2026-11-20T12:00:00',
+      timeZone: 'Europe/Zurich',
+      subjectName: 'Distributed Systems',
+      subjectCode: 'CS-401',
+      subjectColor: '#0284c7',
+      weightage: 50,
+      status: 'upcoming',
+    });
+
+    const projectedAssignment = assessmentEntries.find((e) => e.sourceId === assignment.id);
+    expect(projectedAssignment).toMatchObject({
+      title: 'Lab 3 Raft Implementation',
+      sourceType: 'academicAssessment',
+      category: 'academicAssessments',
+      assessmentType: 'assignment',
+      startDate: '2026-11-22',
+      endDate: '2026-11-22',
+      allDay: true,
+      isTimed: false,
+      subjectName: 'Distributed Systems',
+      subjectCode: 'CS-401',
+      weightage: 20,
+    });
+  });
+
+  it('projects study plan blocks across date_only, all_day and timed scheduling modes', async () => {
+    const { repositories } = fresh();
+    const profile = await repositories.academic.saveProfile({
+      institution: 'ETH Zurich', degree: 'Computer Science', currentSemester: 1, totalSemesters: 6,
+    });
+    const subject = await repositories.academic.createSubject({
+      profileId: profile.id, name: 'Machine Learning', code: 'CS-410', color: '#8b5cf6', semester: 1,
+    });
+
+    // Timed block
+    const timed = await repositories.academic.createStudyBlock({
+      subjectId: subject.id,
+      title: 'Gradient Descent Practice',
+      blockType: 'study',
+      schedulingMode: 'timed',
+      date: '2026-11-15',
+      startTime: '10:00',
+      endTime: '11:30',
+      plannedDurationMinutes: 90,
+      timeZone: 'Europe/Zurich',
+    });
+
+    // All-day block
+    const allDay = await repositories.academic.createStudyBlock({
+      subjectId: subject.id,
+      title: 'ML Hackathon Study Day',
+      blockType: 'study',
+      schedulingMode: 'all_day',
+      date: '2026-11-16',
+      plannedDurationMinutes: 240,
+    });
+
+    // Date-only block
+    const dateOnly = await repositories.academic.createStudyBlock({
+      subjectId: subject.id,
+      title: 'Review Lecture 4 Notes',
+      blockType: 'revision',
+      schedulingMode: 'date_only',
+      date: '2026-11-17',
+      plannedDurationMinutes: 45,
+    });
+
+    const result = await getCalendarRange(repositories, { from: '2026-11-15', to: '2026-11-18' });
+    const blockEntries = result.entries.filter((e) => e.sourceType === 'studyPlanBlock');
+    expect(blockEntries).toHaveLength(3);
+
+    const projectedTimed = blockEntries.find((e) => e.sourceId === timed.id);
+    expect(projectedTimed).toMatchObject({
+      title: 'Gradient Descent Practice',
+      sourceType: 'studyPlanBlock',
+      category: 'studyPlanBlocks',
+      schedulingMode: 'timed',
+      allDay: false,
+      startAt: '2026-11-15T10:00:00',
+      endAt: '2026-11-15T11:30:00',
+      plannedDurationMinutes: 90,
+      subjectCode: 'CS-410',
+    });
+
+    const projectedAllDay = blockEntries.find((e) => e.sourceId === allDay.id);
+    expect(projectedAllDay).toMatchObject({
+      title: 'ML Hackathon Study Day',
+      sourceType: 'studyPlanBlock',
+      category: 'studyPlanBlocks',
+      schedulingMode: 'all_day',
+      allDay: true,
+      plannedDurationMinutes: 240,
+    });
+
+    const projectedDateOnly = blockEntries.find((e) => e.sourceId === dateOnly.id);
+    expect(projectedDateOnly).toMatchObject({
+      title: 'Review Lecture 4 Notes',
+      sourceType: 'studyPlanBlock',
+      category: 'studyPlanBlocks',
+      schedulingMode: 'date_only',
+      allDay: false,
+      plannedDurationMinutes: 45,
+    });
+  });
+
+  it('supports category filtering for academicAssessments and studyPlanBlocks', async () => {
+    const { repositories } = fresh();
+    const profile = await repositories.academic.saveProfile({
+      institution: 'MIT', degree: 'Physics', currentSemester: 1, totalSemesters: 8,
+    });
+    const subject = await repositories.academic.createSubject({
+      profileId: profile.id, name: 'Classical Mechanics', code: '8.01', semester: 1,
+    });
+    await repositories.tasks.create({ title: 'Read Chapter 3', dueDate: '2026-11-20' });
+    await repositories.personalEvents.create({
+      title: 'Doctor Appointment',
+      type: 'allDay',
+      startDate: '2026-11-20',
+      endDate: '2026-11-20',
+      category: 'personal',
+      recurrence: null,
+      location: null,
+      color: null,
+      description: '',
+      reminderOffsets: [],
+    });
+    await repositories.academic.createAssessment({
+      subjectId: subject.id, title: 'Quiz 1', type: 'quiz', date: '2026-11-20',
+    });
+    await repositories.academic.createStudyBlock({
+      subjectId: subject.id, title: 'Problem Set Solving', blockType: 'assignment_work', date: '2026-11-20', plannedDurationMinutes: 60,
+    });
+
+    // 1. Only assessments
+    const assessmentOnly = await getCalendarRange(repositories, {
+      from: '2026-11-20', to: '2026-11-20', categories: ['academicAssessments'],
+    });
+    expect(assessmentOnly.entries.map((e) => e.sourceType)).toEqual(['academicAssessment']);
+
+    // 2. Only study blocks
+    const blockOnly = await getCalendarRange(repositories, {
+      from: '2026-11-20', to: '2026-11-20', categories: ['studyPlanBlocks'],
+    });
+    expect(blockOnly.entries.map((e) => e.sourceType)).toEqual(['studyPlanBlock']);
+
+    // 3. Academic assessments + study blocks
+    const academicCombined = await getCalendarRange(repositories, {
+      from: '2026-11-20', to: '2026-11-20', categories: ['academicAssessments', 'studyPlanBlocks'],
+    });
+    expect(academicCombined.entries.map((e) => e.sourceType).sort()).toEqual(['academicAssessment', 'studyPlanBlock']);
+  });
+
+  it('filters by subjectId for academic items while preserving unrelated personal events and habits', async () => {
+    const { repositories } = fresh();
+    const profile = await repositories.academic.saveProfile({
+      institution: 'MIT', degree: 'Physics', currentSemester: 1, totalSemesters: 8,
+    });
+    const physics = await repositories.academic.createSubject({
+      profileId: profile.id, name: 'Physics', code: 'PHYS', semester: 1,
+    });
+    const math = await repositories.academic.createSubject({
+      profileId: profile.id, name: 'Mathematics', code: 'MATH', semester: 1,
+    });
+
+    await repositories.academic.createAssessment({
+      subjectId: physics.id, title: 'Physics Midterm', type: 'exam', date: '2026-11-25',
+    });
+    await repositories.academic.createAssessment({
+      subjectId: math.id, title: 'Math Midterm', type: 'exam', date: '2026-11-25',
+    });
+    await repositories.academic.createStudyBlock({
+      subjectId: physics.id, title: 'Physics Revision', blockType: 'revision', date: '2026-11-25', plannedDurationMinutes: 60,
+    });
+    await repositories.academic.createStudyBlock({
+      subjectId: math.id, title: 'Math Revision', blockType: 'revision', date: '2026-11-25', plannedDurationMinutes: 60,
+    });
+    await repositories.personalEvents.create({
+      title: 'Dinner with Parents',
+      type: 'allDay',
+      startDate: '2026-11-25',
+      endDate: '2026-11-25',
+      category: 'personal',
+      recurrence: null,
+      location: null,
+      color: null,
+      description: '',
+      reminderOffsets: [],
+    });
+
+    // Filter by Physics subject:
+    // Should return Physics exam, Physics revision, and Dinner with Parents (personal events are NOT hidden)
+    const filtered = await getCalendarRange(repositories, {
+      from: '2026-11-25', to: '2026-11-25', subjectId: physics.id,
+    });
+
+    const titles = filtered.entries.map((e) => e.title);
+    expect(titles).toContain('Physics Midterm');
+    expect(titles).toContain('Physics Revision');
+    expect(titles).toContain('Dinner with Parents');
+    expect(titles).not.toContain('Math Midterm');
+    expect(titles).not.toContain('Math Revision');
+  });
+});

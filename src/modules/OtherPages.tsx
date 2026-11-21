@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Check, Compass, Settings2, ShieldCheck } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Compass, Settings2, ShieldCheck } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AppData } from '../app/types';
 import { PageHeader } from '../components/PageHeader';
 import { MODULES, visibleModules } from '../data/modules';
@@ -43,6 +43,18 @@ export function MorePage({ data }: { data: AppData }) {
 
 export function SettingsPage({ data }: { data: AppData }) {
   const [notice, setNotice] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const stateReturnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+  const queryReturnTo = searchParams.get('returnTo');
+  const returnTo = (stateReturnTo && stateReturnTo.startsWith('/') && !stateReturnTo.startsWith('//'))
+    ? stateReturnTo
+    : (queryReturnTo && queryReturnTo.startsWith('/') && !queryReturnTo.startsWith('//'))
+      ? queryReturnTo
+      : '';
+
   const save = async (patch: Parameters<AppData['updatePreferences']>[0]) => {
     try { await data.updatePreferences(patch); setNotice('Preference saved on this device.'); window.setTimeout(() => setNotice(''), 2500); }
     catch (e) { data.showError(e instanceof Error ? e.message : 'Settings could not be saved.'); }
@@ -57,23 +69,161 @@ export function SettingsPage({ data }: { data: AppData }) {
       title="Settings"
       subtitle="Make your workspace feel like yours. Changes save locally."
     />
+    {returnTo && (
+      <div className="settings-return-bar">
+        <button
+          type="button"
+          className="settings-return-btn"
+          onClick={() => navigate(returnTo)}
+          aria-label="Return to previous workspace"
+        >
+          <ArrowLeft size={15} /> Return to previous workspace
+        </button>
+      </div>
+    )}
     {notice && <p className="inline-notice" role="status">{notice}</p>}
     <div className="settings-layout">
-      <nav className="settings-nav" aria-label="Settings sections">{['Appearance', 'Dashboard', 'Experience presets', 'Modules', 'Notifications', 'Accessibility', 'Profile', 'Local data'].map((section) => <a key={section} href={`#settings-${section.toLowerCase().replaceAll(' ', '-')}`}>{section}</a>)}</nav>
+      <nav className="settings-nav" aria-label="Settings sections">
+        <a href="#settings-appearance">Appearance & Accessibility</a>
+        <a href="#settings-dashboard">Home Screen</a>
+        <a href="#settings-modules">Features & Modules</a>
+        <a href="#settings-account-data">Account & Data</a>
+      </nav>
       <div className="settings-content">
-        <section className="settings-section" id="settings-appearance"><div className="settings-section-title"><div><h2>Appearance</h2><p>Choose a visual style for this workspace.</p></div></div>
-          <div className="setting-row"><div><b>Theme</b><small>Dark, light or follow your device setting.</small></div><select aria-label="Theme" value={data.preferences.theme} onChange={(event) => void save({ theme: event.target.value as typeof data.preferences.theme })}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></div>
-          <div className="setting-row"><div><b>Accent colour</b><small>Used for primary actions and keyboard focus.</small></div><div className="accent-choices" role="group" aria-label="Accent colour">{[['Blue', '#3B82F6'], ['Violet', '#8B5CF6'], ['Teal', '#0F9D8A'], ['Amber', '#D18B12']].map(([label, color]) => <button key={color} title={label} aria-label={`${label} accent`} aria-pressed={data.preferences.accent === color} className="accent-choice" style={{ backgroundColor: color }} onClick={() => void save({ accent: color })} />)}</div></div>
-          <div className="setting-row"><div><b>Font size</b><small>Adjust interface text scale.</small></div><div className="range-control"><input aria-label="Font size" type="range" min="0.85" max="1.3" step="0.05" value={data.preferences.fontScale} onChange={(event) => void save({ fontScale: Number(event.target.value) })} /><span>{Math.round(data.preferences.fontScale * 100)}%</span></div></div>
-          <div className="setting-row"><div><b>Density</b><small>Space content comfortably or compactly.</small></div><select aria-label="Content density" value={data.preferences.density} onChange={(event) => void save({ density: event.target.value as typeof data.preferences.density })}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
+        {/* Section 1: Appearance & Accessibility */}
+        <section className="settings-section" id="settings-appearance">
+          <div className="settings-section-title">
+            <div>
+              <h2>Appearance & Accessibility</h2>
+              <p>Visual theme, typography scale, density and motion preferences.</p>
+            </div>
+          </div>
+          <div className="setting-row">
+            <div><b>Theme</b><small>Dark, light or follow your device setting.</small></div>
+            <select aria-label="Theme" value={data.preferences.theme} onChange={(event) => void save({ theme: event.target.value as typeof data.preferences.theme })}>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+              <option value="system">System</option>
+            </select>
+          </div>
+          <div className="setting-row">
+            <div><b>Accent colour</b><small>Used for primary actions and keyboard focus.</small></div>
+            <div className="accent-choices" role="group" aria-label="Accent colour">
+              {[['Blue', '#3B82F6'], ['Violet', '#8B5CF6'], ['Teal', '#0F9D8A'], ['Amber', '#D18B12']].map(([label, color]) => (
+                <button key={color} title={label} aria-label={`${label} accent`} aria-pressed={data.preferences.accent === color} className="accent-choice" style={{ backgroundColor: color }} onClick={() => void save({ accent: color })} />
+              ))}
+            </div>
+          </div>
+          <div className="setting-row">
+            <div><b>Font size</b><small>Adjust interface text scale.</small></div>
+            <div className="range-control">
+              <input aria-label="Font size" type="range" min="0.85" max="1.3" step="0.05" value={data.preferences.fontScale} onChange={(event) => void save({ fontScale: Number(event.target.value) })} />
+              <span>{Math.round(data.preferences.fontScale * 100)}%</span>
+            </div>
+          </div>
+          <div className="setting-row">
+            <div><b>Density</b><small>Space content comfortably or compactly.</small></div>
+            <select aria-label="Content density" value={data.preferences.density} onChange={(event) => void save({ density: event.target.value as typeof data.preferences.density })}>
+              <option value="comfortable">Comfortable</option>
+              <option value="compact">Compact</option>
+            </select>
+          </div>
+          <div id="settings-accessibility" style={{ paddingTop: '8px' }}>
+            <label className="setting-row setting-toggle">
+              <span><b>Reduced motion</b><small>Limit decorative transitions and animation.</small></span>
+              <input type="checkbox" checked={data.preferences.reducedMotion} onChange={(event) => void save({ reducedMotion: event.target.checked })} />
+            </label>
+            <p className="accessibility-note" style={{ marginTop: '8px' }}>
+              Keyboard shortcut: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens global search. All primary controls show a visible focus outline.
+            </p>
+          </div>
         </section>
-        <section className="settings-section" id="settings-dashboard"><div className="settings-section-title"><div><h2>Dashboard</h2><p>Manage the current preset’s widget layout from Today → Edit dashboard.</p></div><Link className="text-button settings-dashboard-link" to="/">Open Today</Link></div><div className="setting-row"><div><b>Current layout</b><small>{data.widgets.length} widgets in the {PRESET_LABELS[data.preferences.preset]} layout.</small></div><span className="status-tag">Saved locally</span></div><div className="setting-row"><div><b>Personal layouts</b><small>{data.customLayouts.length ? data.customLayouts.map((layout) => layout.name).join(', ') : 'Save a personal layout from the dashboard editor.'}</small></div><span>{data.customLayouts.length} saved</span></div></section>
-        <section className="settings-section" id="settings-experience-presets"><div className="settings-section-title"><div><h2>Experience presets</h2><p>Presets change the dashboard arrangement, never your records.</p></div></div><div className="preset-settings">{Object.entries(PRESET_LABELS).map(([key, label]) => <button className={`preset-option ${data.preferences.preset === key ? 'selected' : ''}`} key={key} aria-pressed={data.preferences.preset === key} onClick={() => void data.switchPreset(key as typeof data.preferences.preset).catch((e) => data.showError(e instanceof Error ? e.message : 'Preset could not be changed.'))}><span>{label}</span>{data.preferences.preset === key && <Check size={15} />}</button>)}</div></section>
-        <section className="settings-section" id="settings-modules"><div className="settings-section-title"><div><h2>Modules</h2><p>Choose what appears in Discover and secondary navigation. The five primary mobile destinations remain available.</p></div></div>{MODULES.map((module) => <label className="module-setting" key={module.id}><input type="checkbox" checked={!data.preferences.hiddenModules.includes(module.id)} onChange={(event) => toggleModule(module.id, !event.target.checked)} /><span><b>{module.label}</b><small>{module.description}</small></span><span className={`status-tag ${module.implemented ? 'available-tag' : ''}`}>{module.implemented ? 'Available' : 'Preview'}</span></label>)}</section>
-        <section className="settings-section" id="settings-notifications"><div className="settings-section-title"><div><h2>Notifications</h2><p>Production notifications are outside this milestone.</p></div></div><div className="notice-card"><b>Not connected</b><p>This prototype does not request browser notification permission or schedule reminders.</p></div></section>
-        <section className="settings-section" id="settings-accessibility"><div className="settings-section-title"><div><h2>Accessibility</h2><p>Adjust motion and use the app with keyboard navigation.</p></div></div><label className="setting-row setting-toggle"><span><b>Reduced motion</b><small>Limit decorative transitions and animation.</small></span><input type="checkbox" checked={data.preferences.reducedMotion} onChange={(event) => void save({ reducedMotion: event.target.checked })} /></label><p className="accessibility-note">Keyboard shortcut: <kbd>Ctrl</kbd> + <kbd>K</kbd> opens global search. All primary controls show a visible focus outline.</p></section>
-        <section className="settings-section" id="settings-profile"><div className="settings-section-title"><div><h2>Profile</h2><p>Profile and account services are not part of this local prototype.</p></div></div><div className="notice-card"><b>Guest workspace</b><p>No sign-in or personal profile is stored. Future authentication will be added as a separate milestone.</p></div></section>
-        <section className="settings-section" id="settings-local-data"><div className="settings-section-title"><div><h2>Local data</h2><p>Records are stored in IndexedDB in this browser.</p></div></div><div className="local-note"><ShieldCheck size={17} /><span><b>Local-only mode</b><br />No backend, cloud synchronization or external account is connected. Clearing browser site data removes these records.</span></div><BackupPanel data={data} /><p className="pwa-note"><b>PWA/offline readiness plan:</b> the app currently needs its assets loaded once and has no service worker or install manifest. A later milestone should add a local asset cache, install prompt, offline route fallback and explicit sync conflict handling, then verify those behaviours in browser tests.</p></section>
+
+        {/* Section 2: Home Screen */}
+        <section className="settings-section" id="settings-dashboard">
+          <div className="settings-section-title">
+            <div>
+              <h2>Home Screen & Layouts</h2>
+              <p>Configure widgets, layouts and presets. Changes only affect dashboard arrangement, never your records.</p>
+            </div>
+            <Link className="text-button settings-dashboard-link" to="/">Open Today</Link>
+          </div>
+          <div className="notice-card" style={{ marginBottom: '16px' }}>
+            <b>Layouts & Presets Reassurance</b>
+            <p>Experience presets and personal layouts change how your dashboard widgets are arranged. Switching presets never alters, deletes, or modifies your saved tasks, habits, courses, or calendar events.</p>
+          </div>
+          <div className="setting-row">
+            <div><b>Current layout</b><small>{data.widgets.length} widgets in the {PRESET_LABELS[data.preferences.preset]} layout.</small></div>
+            <span className="status-tag">Saved locally</span>
+          </div>
+          <div className="setting-row">
+            <div><b>Personal layouts</b><small>{data.customLayouts.length ? data.customLayouts.map((layout) => layout.name).join(', ') : 'Save a personal layout from the dashboard editor.'}</small></div>
+            <span>{data.customLayouts.length} saved</span>
+          </div>
+          <div id="settings-experience-presets" style={{ paddingTop: '12px' }}>
+            <b style={{ fontSize: 'calc(10.5px * var(--font-scale))', display: 'block', marginBottom: '8px' }}>Experience Presets</b>
+            <div className="preset-settings">
+              {Object.entries(PRESET_LABELS).map(([key, label]) => (
+                <button
+                  className={`preset-option ${data.preferences.preset === key ? 'selected' : ''}`}
+                  key={key}
+                  aria-pressed={data.preferences.preset === key}
+                  onClick={() => void data.switchPreset(key as typeof data.preferences.preset).catch((e) => data.showError(e instanceof Error ? e.message : 'Preset could not be changed.'))}
+                >
+                  <span>{label}</span>
+                  {data.preferences.preset === key && <Check size={15} />}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Features & Modules */}
+        <section className="settings-section" id="settings-modules">
+          <div className="settings-section-title">
+            <div>
+              <h2>Features & Modules</h2>
+              <p>Choose what appears in Discover and secondary navigation. The five primary destinations remain available.</p>
+            </div>
+          </div>
+          {MODULES.map((module) => (
+            <label className="module-setting" key={module.id}>
+              <input type="checkbox" checked={!data.preferences.hiddenModules.includes(module.id)} onChange={(event) => toggleModule(module.id, !event.target.checked)} />
+              <span><b>{module.label}</b><small>{module.description}</small></span>
+              <span className={`status-tag ${module.implemented ? 'available-tag' : ''}`}>{module.implemented ? 'Available' : 'Preview'}</span>
+            </label>
+          ))}
+          <div id="settings-notifications" style={{ paddingTop: '16px' }}>
+            <b style={{ fontSize: 'calc(10.5px * var(--font-scale))', display: 'block', marginBottom: '4px' }}>Notifications</b>
+            <div className="notice-card"><b>Not connected</b><p>This prototype does not request browser notification permission or schedule reminders.</p></div>
+          </div>
+        </section>
+
+        {/* Section 4: Account & Data */}
+        <section className="settings-section" id="settings-account-data">
+          <div className="settings-section-title">
+            <div>
+              <h2>Account & Local Data</h2>
+              <p>Workspace mode, privacy, database status and local backup controls.</p>
+            </div>
+          </div>
+          <div id="settings-profile" style={{ marginBottom: '16px' }}>
+            <div className="notice-card">
+              <b>Guest workspace</b>
+              <p>No sign-in or external personal profile is stored. All records exist on this browser instance.</p>
+            </div>
+          </div>
+          <div id="settings-local-data">
+            <div className="local-note">
+              <ShieldCheck size={17} />
+              <span><b>Local-only mode</b><br />No backend, cloud synchronization or external account is connected. Clearing browser site data removes these records.</span>
+            </div>
+            <BackupPanel data={data} />
+            <p className="pwa-note">
+              <b>PWA/offline readiness plan:</b> the app currently needs its assets loaded once and has no service worker or install manifest. A later milestone should add a local asset cache, install prompt, offline route fallback and explicit sync conflict handling, then verify those behaviours in browser tests.
+            </p>
+          </div>
+        </section>
       </div>
     </div>
   </section>;

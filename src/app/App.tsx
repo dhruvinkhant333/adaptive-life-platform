@@ -19,6 +19,7 @@ import type { CalendarRangeRequest } from '../features/calendar';
 
 export function App() {
   const taskState = useTaskStore();
+  const loadTasks = taskState.load;
   const [projects, setProjects] = useState<Project[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [archivedHabits, setArchivedHabits] = useState<Habit[]>([]);
@@ -37,7 +38,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshTasks = useCallback(async () => { await taskState.load(); }, [taskState.load]);
+  const refreshTasks = useCallback(async () => { await loadTasks(); }, [loadTasks]);
   const commitPreferences = useCallback((next: Preferences) => {
     preferencesRef.current = next;
     setPreferences(next);
@@ -71,7 +72,7 @@ export function App() {
     setCompletedFocus(completedSessions);
   }, []);
   const refreshAll = useCallback(async () => {
-    await Promise.all([taskState.load(), refreshHabits(), refreshProjects()]);
+    await Promise.all([loadTasks(), refreshHabits(), refreshProjects()]);
     const [prefs, storedActive, sessions, custom, noteList] = await Promise.all([
       repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(), repos.notes.list(),
     ]);
@@ -85,7 +86,7 @@ export function App() {
     setActiveFocus(active && active.status !== 'completed' ? active : null);
     setCompletedFocus(recoveredSessions);
     setCustomLayouts(custom);
-  }, [commitPreferences, refreshHabits, refreshProjects, taskState.load]);
+  }, [commitPreferences, loadTasks, refreshHabits, refreshProjects]);
 
   useEffect(() => {
     let mounted = true;
@@ -223,9 +224,9 @@ export function App() {
     await repos.habitLogs.toggle(id, toDateKey());
     await refreshHabits();
   };
-  const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null, subjectId = null, topicId = null) => {
+  const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null, subjectId = null, topicId = null, studyBlockId = null) => {
     if (activeFocus) return;
-    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId);
+    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId, studyBlockId);
     await repos.focus.save(session);
     setActiveFocus(session);
   };

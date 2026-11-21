@@ -14,6 +14,15 @@ import {
   SyllabusTopicInputSchema,
   SyllabusTopicUpdateSchema,
   TopicMasteryTransitionInputSchema,
+  AcademicAssessmentSchema,
+  AcademicAssessmentInputSchema,
+  AcademicAssessmentUpdateSchema,
+  StudyPlanBlockSchema,
+  StudyPlanBlockInputSchema,
+  StudyPlanBlockUpdateSchema,
+  DateKeySchema,
+  parseTimeToMinutes,
+  validateWallTimeInTimeZone,
   type AcademicProfile,
   type AcademicProfileInput,
   type AcademicProfileUpdate,
@@ -28,6 +37,12 @@ import {
   type SyllabusTopicUpdate,
   type TopicMasteryTransitionInput,
   type MasteryHistoryEntry,
+  type AcademicAssessment,
+  type AcademicAssessmentInput,
+  type AcademicAssessmentUpdate,
+  type StudyPlanBlock,
+  type StudyPlanBlockInput,
+  type StudyPlanBlockUpdate,
 } from '../schemas';
 import { newId } from '../../utils/id';
 
@@ -85,18 +100,30 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
         db.subjects,
         db.syllabusUnits,
         db.syllabusTopics,
+        db.academicAssessments,
+        db.studyPlanBlocks,
         db.notes,
         db.focusSessions,
+        db.tasks,
       ], async () => {
         const subjects = await db.subjects.where('profileId').equals(id).toArray();
         for (const subject of subjects) {
           const topics = await db.syllabusTopics.where('subjectId').equals(subject.id).toArray();
           const topicIds = topics.map((t) => t.id);
 
+          const assessments = await db.academicAssessments.where('subjectId').equals(subject.id).toArray();
+          const assessmentIds = assessments.map((a) => a.id);
+
+          const blocks = await db.studyPlanBlocks.where('subjectId').equals(subject.id).toArray();
+          const blockIds = blocks.map((b) => b.id);
+
+          await db.academicAssessments.where('subjectId').equals(subject.id).delete();
+          await db.studyPlanBlocks.where('subjectId').equals(subject.id).delete();
           await db.syllabusTopics.where('subjectId').equals(subject.id).delete();
           await db.syllabusUnits.where('subjectId').equals(subject.id).delete();
           await db.subjects.delete(subject.id);
 
+          // Disassociate notes
           const notesBySubject = await db.notes.where('subjectId').equals(subject.id).toArray();
           const notesByTopic = topicIds.length > 0 ? await db.notes.where('topicId').anyOf(topicIds).toArray() : [];
           const uniqueNotes = new Map<string, typeof notesBySubject[0]>();
@@ -113,10 +140,12 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
             })));
           }
 
+          // Disassociate focus sessions
           const sessionsBySubject = await db.focusSessions.where('subjectId').equals(subject.id).toArray();
           const sessionsByTopic = topicIds.length > 0 ? await db.focusSessions.where('topicId').anyOf(topicIds).toArray() : [];
+          const sessionsByBlock = blockIds.length > 0 ? await db.focusSessions.where('studyBlockId').anyOf(blockIds).toArray() : [];
           const uniqueSessions = new Map<string, typeof sessionsBySubject[0]>();
-          for (const s of [...sessionsBySubject, ...sessionsByTopic]) {
+          for (const s of [...sessionsBySubject, ...sessionsByTopic, ...sessionsByBlock]) {
             uniqueSessions.set(s.id, s);
           }
           if (uniqueSessions.size > 0) {
@@ -124,6 +153,26 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
               ...s,
               subjectId: null,
               topicId: null,
+              studyBlockId: null,
+            })));
+          }
+
+          // Disassociate tasks
+          const tasksBySubject = await db.tasks.where('subjectId').equals(subject.id).toArray();
+          const tasksByTopic = topicIds.length > 0 ? await db.tasks.where('topicId').anyOf(topicIds).toArray() : [];
+          const tasksByAssessment = assessmentIds.length > 0 ? await db.tasks.where('assessmentId').anyOf(assessmentIds).toArray() : [];
+          const uniqueTasks = new Map<string, typeof tasksBySubject[0]>();
+          for (const t of [...tasksBySubject, ...tasksByTopic, ...tasksByAssessment]) {
+            uniqueTasks.set(t.id, t);
+          }
+          if (uniqueTasks.size > 0) {
+            const now = Date.now();
+            await db.tasks.bulkPut(Array.from(uniqueTasks.values()).map((t) => ({
+              ...t,
+              subjectId: null,
+              topicId: null,
+              assessmentId: null,
+              updatedAt: Math.max(now, t.createdAt),
             })));
           }
         }
@@ -189,16 +238,28 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
         db.subjects,
         db.syllabusUnits,
         db.syllabusTopics,
+        db.academicAssessments,
+        db.studyPlanBlocks,
         db.notes,
         db.focusSessions,
+        db.tasks,
       ], async () => {
         const topics = await db.syllabusTopics.where('subjectId').equals(id).toArray();
         const topicIds = topics.map((t) => t.id);
 
+        const assessments = await db.academicAssessments.where('subjectId').equals(id).toArray();
+        const assessmentIds = assessments.map((a) => a.id);
+
+        const blocks = await db.studyPlanBlocks.where('subjectId').equals(id).toArray();
+        const blockIds = blocks.map((b) => b.id);
+
+        await db.academicAssessments.where('subjectId').equals(id).delete();
+        await db.studyPlanBlocks.where('subjectId').equals(id).delete();
         await db.syllabusTopics.where('subjectId').equals(id).delete();
         await db.syllabusUnits.where('subjectId').equals(id).delete();
         await db.subjects.delete(id);
 
+        // Disassociate notes
         const notesBySubject = await db.notes.where('subjectId').equals(id).toArray();
         const notesByTopic = topicIds.length > 0 ? await db.notes.where('topicId').anyOf(topicIds).toArray() : [];
         const uniqueNotes = new Map<string, typeof notesBySubject[0]>();
@@ -215,10 +276,12 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
           })));
         }
 
+        // Disassociate focus sessions
         const sessionsBySubject = await db.focusSessions.where('subjectId').equals(id).toArray();
         const sessionsByTopic = topicIds.length > 0 ? await db.focusSessions.where('topicId').anyOf(topicIds).toArray() : [];
+        const sessionsByBlock = blockIds.length > 0 ? await db.focusSessions.where('studyBlockId').anyOf(blockIds).toArray() : [];
         const uniqueSessions = new Map<string, typeof sessionsBySubject[0]>();
-        for (const s of [...sessionsBySubject, ...sessionsByTopic]) {
+        for (const s of [...sessionsBySubject, ...sessionsByTopic, ...sessionsByBlock]) {
           uniqueSessions.set(s.id, s);
         }
         if (uniqueSessions.size > 0) {
@@ -226,6 +289,26 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
             ...s,
             subjectId: null,
             topicId: null,
+            studyBlockId: null,
+          })));
+        }
+
+        // Disassociate tasks
+        const tasksBySubject = await db.tasks.where('subjectId').equals(id).toArray();
+        const tasksByTopic = topicIds.length > 0 ? await db.tasks.where('topicId').anyOf(topicIds).toArray() : [];
+        const tasksByAssessment = assessmentIds.length > 0 ? await db.tasks.where('assessmentId').anyOf(assessmentIds).toArray() : [];
+        const uniqueTasks = new Map<string, typeof tasksBySubject[0]>();
+        for (const t of [...tasksBySubject, ...tasksByTopic, ...tasksByAssessment]) {
+          uniqueTasks.set(t.id, t);
+        }
+        if (uniqueTasks.size > 0) {
+          const now = Date.now();
+          await db.tasks.bulkPut(Array.from(uniqueTasks.values()).map((t) => ({
+            ...t,
+            subjectId: null,
+            topicId: null,
+            assessmentId: null,
+            updatedAt: Math.max(now, t.createdAt),
           })));
         }
       });
@@ -289,8 +372,11 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
       await db.transaction('rw', [
         db.syllabusUnits,
         db.syllabusTopics,
+        db.academicAssessments,
+        db.studyPlanBlocks,
         db.notes,
         db.focusSessions,
+        db.tasks,
       ], async () => {
         const unit = await db.syllabusUnits.get(id);
         if (!unit) return;
@@ -313,8 +399,44 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
           await db.syllabusUnits.bulkPut(renumberedSiblings);
         }
 
-        // Disassociate child topic references on notes, preserving subjectId
+        // Clean up assessments referencing this unit or child topics
+        const assessments = await db.academicAssessments.where('subjectId').equals(unit.subjectId).toArray();
+        const updatedAssessments = assessments
+          .filter((a) => a.unitIds.includes(id) || a.topicIds.some((tid) => topicIds.includes(tid)))
+          .map((a) => ({
+            ...a,
+            unitIds: a.unitIds.filter((uid) => uid !== id),
+            topicIds: a.topicIds.filter((tid) => !topicIds.includes(tid)),
+            updatedAt: Math.max(Date.now(), a.createdAt),
+          }));
+        if (updatedAssessments.length > 0) {
+          await db.academicAssessments.bulkPut(updatedAssessments);
+        }
+
         if (topicIds.length > 0) {
+          // Disassociate study plan blocks
+          const blocks = await db.studyPlanBlocks.where('topicId').anyOf(topicIds).toArray();
+          if (blocks.length > 0) {
+            const now = Date.now();
+            await db.studyPlanBlocks.bulkPut(blocks.map((b) => ({
+              ...b,
+              topicId: null,
+              updatedAt: Math.max(now, b.createdAt),
+            })));
+          }
+
+          // Disassociate tasks
+          const tasks = await db.tasks.where('topicId').anyOf(topicIds).toArray();
+          if (tasks.length > 0) {
+            const now = Date.now();
+            await db.tasks.bulkPut(tasks.map((t) => ({
+              ...t,
+              topicId: null,
+              updatedAt: Math.max(now, t.createdAt),
+            })));
+          }
+
+          // Disassociate child topic references on notes, preserving subjectId
           const notesToUpdate = await db.notes.where('topicId').anyOf(topicIds).toArray();
           if (notesToUpdate.length > 0) {
             const now = Date.now();
@@ -477,8 +599,11 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
     async deleteTopic(id: string): Promise<void> {
       await db.transaction('rw', [
         db.syllabusTopics,
+        db.academicAssessments,
+        db.studyPlanBlocks,
         db.notes,
         db.focusSessions,
+        db.tasks,
       ], async () => {
         const topic = await db.syllabusTopics.get(id);
         if (!topic) return;
@@ -495,6 +620,41 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
         }));
         if (reindexedSiblings.length > 0) {
           await db.syllabusTopics.bulkPut(reindexedSiblings);
+        }
+
+        // Remove topicId from academic assessments
+        const assessments = await db.academicAssessments.where('subjectId').equals(topic.subjectId).toArray();
+        const updatedAssessments = assessments
+          .filter((a) => a.topicIds.includes(id))
+          .map((a) => ({
+            ...a,
+            topicIds: a.topicIds.filter((tid) => tid !== id),
+            updatedAt: Math.max(Date.now(), a.createdAt),
+          }));
+        if (updatedAssessments.length > 0) {
+          await db.academicAssessments.bulkPut(updatedAssessments);
+        }
+
+        // Disassociate on study plan blocks
+        const blocks = await db.studyPlanBlocks.where('topicId').equals(id).toArray();
+        if (blocks.length > 0) {
+          const now = Date.now();
+          await db.studyPlanBlocks.bulkPut(blocks.map((b) => ({
+            ...b,
+            topicId: null,
+            updatedAt: Math.max(now, b.createdAt),
+          })));
+        }
+
+        // Disassociate on tasks
+        const tasks = await db.tasks.where('topicId').equals(id).toArray();
+        if (tasks.length > 0) {
+          const now = Date.now();
+          await db.tasks.bulkPut(tasks.map((t) => ({
+            ...t,
+            topicId: null,
+            updatedAt: Math.max(now, t.createdAt),
+          })));
         }
 
         // Disassociate on notes
@@ -730,6 +890,326 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
           topics: (topicsByUnit.get(u.id) ?? []).sort((a, b) => a.position - b.position),
         })),
       };
+    },
+
+    // --- Academic Assessments ---
+    async listAssessments(subjectId?: string): Promise<AcademicAssessment[]> {
+      const rows = subjectId
+        ? await db.academicAssessments.where('subjectId').equals(subjectId).toArray()
+        : await db.academicAssessments.toArray();
+      return rows
+        .map((r) => AcademicAssessmentSchema.parse(r))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));
+    },
+
+    async listAssessmentsWithin(fromDate: string, toDate: string): Promise<AcademicAssessment[]> {
+      const from = DateKeySchema.parse(fromDate);
+      const to = DateKeySchema.parse(toDate);
+      if (from > to) throw new Error('Assessment range start must not follow its end.');
+      const rows = await db.academicAssessments.where('date').between(from, to, true, true).toArray();
+      return rows
+        .map((r) => AcademicAssessmentSchema.parse(r))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? '') || a.title.localeCompare(b.title));
+    },
+
+    async getAssessment(id: string): Promise<AcademicAssessment | undefined> {
+      const row = await db.academicAssessments.get(id);
+      return row ? AcademicAssessmentSchema.parse(row) : undefined;
+    },
+
+    async createAssessment(input: AcademicAssessmentInput): Promise<AcademicAssessment> {
+      const parsed = AcademicAssessmentInputSchema.parse(input);
+      const subject = await db.subjects.get(parsed.subjectId);
+      if (!subject) {
+        throw new Error(`Referenced subject does not exist: ${parsed.subjectId}`);
+      }
+      if (parsed.unitIds && parsed.unitIds.length > 0) {
+        const units = await db.syllabusUnits.where('id').anyOf(parsed.unitIds).toArray();
+        for (const u of units) {
+          if (u.subjectId !== parsed.subjectId) {
+            throw new Error(`Referenced unit ${u.id} does not belong to subject ${parsed.subjectId}`);
+          }
+        }
+      }
+      if (parsed.topicIds && parsed.topicIds.length > 0) {
+        const topics = await db.syllabusTopics.where('id').anyOf(parsed.topicIds).toArray();
+        for (const t of topics) {
+          if (t.subjectId !== parsed.subjectId) {
+            throw new Error(`Referenced topic ${t.id} does not belong to subject ${parsed.subjectId}`);
+          }
+        }
+      }
+      const now = Date.now();
+      const candidate = AcademicAssessmentSchema.parse({
+        id: parsed.id ?? newId(),
+        subjectId: parsed.subjectId,
+        title: parsed.title,
+        type: parsed.type ?? 'exam',
+        date: parsed.date,
+        time: parsed.time ?? null,
+        endTime: parsed.endTime ?? null,
+        timeZone: parsed.timeZone ?? null,
+        location: parsed.location ?? null,
+        weightage: parsed.weightage ?? null,
+        unitIds: parsed.unitIds ?? [],
+        topicIds: parsed.topicIds ?? [],
+        status: parsed.status ?? 'upcoming',
+        score: parsed.score ?? null,
+        maxScore: parsed.maxScore ?? null,
+        description: parsed.description ?? '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await db.academicAssessments.put(candidate);
+      return candidate;
+    },
+
+    async updateAssessment(id: string, patch: AcademicAssessmentUpdate): Promise<AcademicAssessment> {
+      const parsedPatch = AcademicAssessmentUpdateSchema.parse(patch);
+      const existing = await db.academicAssessments.get(id);
+      if (!existing) {
+        throw new Error(`Academic assessment not found: ${id}`);
+      }
+      const now = Date.now();
+      const merged = {
+        ...existing,
+        ...parsedPatch,
+      };
+      if (merged.time !== null) {
+        if (!merged.timeZone) {
+          throw new Error('Timed academic assessments must specify a valid IANA timezone');
+        }
+        const startCheck = validateWallTimeInTimeZone(merged.date, merged.time, merged.timeZone);
+        if (!startCheck.valid) {
+          throw new Error(startCheck.error ?? 'Invalid time in timezone');
+        }
+        if (merged.endTime) {
+          const endCheck = validateWallTimeInTimeZone(merged.date, merged.endTime, merged.timeZone);
+          if (!endCheck.valid) {
+            throw new Error(endCheck.error ?? 'Invalid endTime in timezone');
+          }
+        }
+      }
+      const candidate = AcademicAssessmentSchema.parse({
+        ...merged,
+        updatedAt: Math.max(now, existing.createdAt),
+      });
+      await db.academicAssessments.put(candidate);
+      return candidate;
+    },
+
+    async deleteAssessment(id: string): Promise<void> {
+      await db.transaction('rw', [db.academicAssessments, db.tasks, db.studyPlanBlocks], async () => {
+        const existing = await db.academicAssessments.get(id);
+        if (!existing) return;
+
+        // Disassociate related tasks: task.assessmentId = null
+        const linkedTasks = await db.tasks.where('assessmentId').equals(id).toArray();
+        if (linkedTasks.length > 0) {
+          const now = Date.now();
+          await db.tasks.bulkPut(linkedTasks.map((t) => ({
+            ...t,
+            assessmentId: null,
+            updatedAt: Math.max(now, t.createdAt),
+          })));
+        }
+
+        // Disassociate related study blocks: block.assessmentId = null
+        const linkedBlocks = await db.studyPlanBlocks.where('assessmentId').equals(id).toArray();
+        if (linkedBlocks.length > 0) {
+          const now = Date.now();
+          await db.studyPlanBlocks.bulkPut(linkedBlocks.map((b) => ({
+            ...b,
+            assessmentId: null,
+            updatedAt: Math.max(now, b.createdAt),
+          })));
+        }
+
+        await db.academicAssessments.delete(id);
+      });
+    },
+
+    // --- Study Plan Blocks ---
+    async listStudyBlocks(subjectId?: string): Promise<StudyPlanBlock[]> {
+      const rows = subjectId
+        ? await db.studyPlanBlocks.where('subjectId').equals(subjectId).toArray()
+        : await db.studyPlanBlocks.toArray();
+      return rows
+        .map((r) => StudyPlanBlockSchema.parse(r))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.title.localeCompare(b.title));
+    },
+
+    async listStudyBlocksWithin(fromDate: string, toDate: string): Promise<StudyPlanBlock[]> {
+      const from = DateKeySchema.parse(fromDate);
+      const to = DateKeySchema.parse(toDate);
+      if (from > to) throw new Error('Study block range start must not follow its end.');
+      const rows = await db.studyPlanBlocks.where('date').between(from, to, true, true).toArray();
+      return rows
+        .map((r) => StudyPlanBlockSchema.parse(r))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? '') || a.title.localeCompare(b.title));
+    },
+
+    async getStudyBlock(id: string): Promise<StudyPlanBlock | undefined> {
+      const row = await db.studyPlanBlocks.get(id);
+      return row ? StudyPlanBlockSchema.parse(row) : undefined;
+    },
+
+    async createStudyBlock(input: StudyPlanBlockInput): Promise<StudyPlanBlock> {
+      const parsed = StudyPlanBlockInputSchema.parse(input);
+      const subject = await db.subjects.get(parsed.subjectId);
+      if (!subject) {
+        throw new Error(`Referenced subject does not exist: ${parsed.subjectId}`);
+      }
+      if (parsed.topicId) {
+        const topic = await db.syllabusTopics.get(parsed.topicId);
+        if (!topic) throw new Error(`Referenced topic does not exist: ${parsed.topicId}`);
+        if (topic.subjectId !== parsed.subjectId) {
+          throw new Error(`Topic ${parsed.topicId} does not belong to subject ${parsed.subjectId}`);
+        }
+      }
+      if (parsed.assessmentId) {
+        const assessment = await db.academicAssessments.get(parsed.assessmentId);
+        if (!assessment) throw new Error(`Referenced assessment does not exist: ${parsed.assessmentId}`);
+        if (assessment.subjectId !== parsed.subjectId) {
+          throw new Error(`Assessment ${parsed.assessmentId} does not belong to subject ${parsed.subjectId}`);
+        }
+      }
+      const now = Date.now();
+      const candidate = StudyPlanBlockSchema.parse({
+        id: parsed.id ?? newId(),
+        subjectId: parsed.subjectId,
+        topicId: parsed.topicId ?? null,
+        assessmentId: parsed.assessmentId ?? null,
+        title: parsed.title,
+        date: parsed.date,
+        startTime: parsed.startTime ?? null,
+        endTime: parsed.endTime ?? null,
+        plannedDurationMinutes: parsed.plannedDurationMinutes ?? 45,
+        actualMinutes: parsed.actualMinutes ?? 0,
+        blockType: parsed.blockType ?? 'study',
+        status: parsed.status ?? 'scheduled',
+        schedulingMode: parsed.schedulingMode ?? 'date_only',
+        timeZone: parsed.timeZone ?? null,
+        notes: parsed.notes ?? '',
+        completedAt: parsed.completedAt ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await db.studyPlanBlocks.put(candidate);
+      return candidate;
+    },
+
+    async updateStudyBlock(id: string, patch: StudyPlanBlockUpdate): Promise<StudyPlanBlock> {
+      const parsedPatch = StudyPlanBlockUpdateSchema.parse(patch);
+      const existing = await db.studyPlanBlocks.get(id);
+      if (!existing) {
+        throw new Error(`Study plan block not found: ${id}`);
+      }
+      if (parsedPatch.topicId !== undefined && parsedPatch.topicId !== null) {
+        const topic = await db.syllabusTopics.get(parsedPatch.topicId);
+        if (!topic) throw new Error(`Referenced topic does not exist: ${parsedPatch.topicId}`);
+        if (topic.subjectId !== existing.subjectId) {
+          throw new Error(`Topic ${parsedPatch.topicId} does not belong to subject ${existing.subjectId}`);
+        }
+      }
+      if (parsedPatch.assessmentId !== undefined && parsedPatch.assessmentId !== null) {
+        const assessment = await db.academicAssessments.get(parsedPatch.assessmentId);
+        if (!assessment) throw new Error(`Referenced assessment does not exist: ${parsedPatch.assessmentId}`);
+        if (assessment.subjectId !== existing.subjectId) {
+          throw new Error(`Assessment ${parsedPatch.assessmentId} does not belong to subject ${existing.subjectId}`);
+        }
+      }
+      const now = Date.now();
+      const merged = {
+        ...existing,
+        ...parsedPatch,
+      };
+      if (parsedPatch.schedulingMode === undefined) {
+        if (merged.startTime && merged.endTime) {
+          merged.schedulingMode = 'timed';
+          if (parsedPatch.plannedDurationMinutes === undefined) {
+            merged.plannedDurationMinutes = (parseTimeToMinutes(merged.endTime) - parseTimeToMinutes(merged.startTime));
+          }
+        } else if (existing.schedulingMode === 'timed' && (merged.startTime === null || merged.endTime === null)) {
+          merged.schedulingMode = 'date_only';
+        }
+      }
+      if (merged.schedulingMode === 'timed') {
+        if (!merged.timeZone) {
+          throw new Error('Timed study blocks must specify a valid IANA timezone');
+        }
+        const startCheck = validateWallTimeInTimeZone(merged.date, merged.startTime!, merged.timeZone);
+        if (!startCheck.valid) {
+          throw new Error(startCheck.error ?? 'Invalid start time in timezone');
+        }
+        const endCheck = validateWallTimeInTimeZone(merged.date, merged.endTime!, merged.timeZone);
+        if (!endCheck.valid) {
+          throw new Error(endCheck.error ?? 'Invalid end time in timezone');
+        }
+      }
+      const candidate = StudyPlanBlockSchema.parse({
+        ...merged,
+        updatedAt: Math.max(now, existing.createdAt),
+      });
+      await db.studyPlanBlocks.put(candidate);
+      return candidate;
+    },
+
+    async deleteStudyBlock(id: string): Promise<void> {
+      await db.transaction('rw', [db.studyPlanBlocks, db.focusSessions], async () => {
+        const existing = await db.studyPlanBlocks.get(id);
+        if (!existing) return;
+
+        // Disassociate related focus sessions: session.studyBlockId = null
+        const linkedSessions = await db.focusSessions.where('studyBlockId').equals(id).toArray();
+        if (linkedSessions.length > 0) {
+          await db.focusSessions.bulkPut(linkedSessions.map((s) => ({
+            ...s,
+            studyBlockId: null,
+          })));
+        }
+
+        await db.studyPlanBlocks.delete(id);
+      });
+    },
+
+    async recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock> {
+      return await db.transaction('rw', [db.studyPlanBlocks, db.focusSessions], async () => {
+        const block = await db.studyPlanBlocks.get(studyBlockId);
+        if (!block) {
+          throw new Error(`Study plan block not found: ${studyBlockId}`);
+        }
+        const sessions = await db.focusSessions.where('studyBlockId').equals(studyBlockId).toArray();
+        const completedSessions = sessions.filter((s) => s.status === 'completed');
+        const totalDurationMs = completedSessions.reduce(
+          (total, s) => total + s.durationMs,
+          0,
+        );
+        const totalActualMinutes = Math.round(totalDurationMs / 60_000);
+
+        let status = block.status;
+        let completedAt = block.completedAt;
+        const now = Date.now();
+        if (totalActualMinutes >= Math.round(0.8 * block.plannedDurationMinutes)) {
+          status = 'completed';
+          completedAt = completedAt ?? now;
+        } else if (totalActualMinutes > 0) {
+          status = 'partially_completed';
+        } else if (status === 'completed' || status === 'partially_completed') {
+          status = 'scheduled';
+          completedAt = null;
+        }
+
+        const candidate = StudyPlanBlockSchema.parse({
+          ...block,
+          actualMinutes: totalActualMinutes,
+          status,
+          completedAt,
+          updatedAt: Math.max(now, block.createdAt),
+        });
+        await db.studyPlanBlocks.put(candidate);
+        return candidate;
+      });
     },
   };
 }

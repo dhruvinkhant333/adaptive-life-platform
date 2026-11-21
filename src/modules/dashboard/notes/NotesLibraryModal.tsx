@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { X, Search, Plus, Trash2, Pin, CheckSquare, FileText, StickyNote } from 'lucide-react';
+import { X, Search, Plus, Trash2, Pin, CheckSquare, FileText, StickyNote, ClipboardCopy, Check } from 'lucide-react';
 import type { NoteRecord, NoteType, WidgetConfig } from '../../../data/schemas';
 
 interface NotesLibraryModalProps {
@@ -26,6 +26,7 @@ export function NotesLibraryModal({
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -286,6 +287,26 @@ export function NotesLibraryModal({
                         </div>
                       ) : (
                         <>
+                          <button
+                            type="button"
+                            className="alp-note-btn"
+                            aria-label={`Copy "${note.title || 'Untitled'}" text`}
+                            title="Copy note content"
+                            onClick={async () => {
+                              try {
+                                const textToCopy = note.type === 'checklist'
+                                  ? note.items.map((it) => `[${it.done ? 'x' : ' '}] ${it.text}`).join('\n')
+                                  : (note.content || '');
+                                await navigator.clipboard.writeText(textToCopy);
+                                setCopiedId(note.id);
+                                setTimeout(() => setCopiedId(null), 2000);
+                              } catch {
+                                // ignore in test env
+                              }
+                            }}
+                          >
+                            {copiedId === note.id ? <Check size={13} /> : <ClipboardCopy size={13} />}
+                          </button>
                           <button
                             type="button"
                             className="button secondary"

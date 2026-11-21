@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -14,8 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AcademicAssessment,
   FocusSession,
   NoteRecord,
+  StudyPlanBlock,
   Subject,
   SyllabusTopic,
   TopicDifficulty,
@@ -35,7 +37,10 @@ interface TopicDetailDrawerProps {
   unitTitle?: string;
   notes: NoteRecord[];
   focusSessions: FocusSession[];
+  studyBlocks?: StudyPlanBlock[];
+  assessments?: AcademicAssessment[];
   onStartFocus(topic: SyllabusTopic): void;
+  onScheduleStudy?(topic: SyllabusTopic): void;
   onConfidenceChange(topicId: string, confidence: number): Promise<void>;
   onMasteryStateChange(topicId: string, newState: TopicMasteryState): Promise<void>;
   onRequestMasteryEvidence(topic: SyllabusTopic): void;
@@ -72,7 +77,10 @@ export function TopicDetailDrawer({
   unitTitle,
   notes,
   focusSessions,
+  studyBlocks = [],
+  assessments = [],
   onStartFocus,
+  onScheduleStudy,
   onConfidenceChange,
   onMasteryStateChange,
   onRequestMasteryEvidence,
@@ -81,23 +89,60 @@ export function TopicDetailDrawer({
 }: TopicDetailDrawerProps) {
   const [updating, setUpdating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    if (!open) return;
+    const triggerElement = document.activeElement as HTMLElement | null;
+    const container = drawerRef.current;
+
+    const focusable = container?.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (focusable && focusable.length > 0) {
+      focusable[0]?.focus();
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && open) {
+      if (e.key === 'Escape') {
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && container) {
+        const focusableElements = container.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusableElements.length) return;
+        const first = focusableElements[0];
+        const last = focusableElements[focusableElements.length - 1];
+
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
       }
     };
-    if (open) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      triggerElement?.focus();
+    };
   }, [open, onClose]);
 
   if (!open || !topic) return null;
 
   // Filter notes linked directly to this topic
   const topicNotes = notes.filter((n) => n.topicId === topic.id);
+
+  // Filter study blocks for this topic
+  const topicStudyBlocks = studyBlocks.filter((b) => b.topicId === topic.id);
+
+  // Filter assessments covering this topic
+  const topicAssessments = assessments.filter((a) => a.topicIds.includes(topic.id));
 
   // Filter focus sessions completed for this topic
   const topicSessions = focusSessions.filter(
@@ -153,6 +198,7 @@ export function TopicDetailDrawer({
   return (
     <div className="learn-drawer-overlay" onClick={onClose}>
       <aside
+        ref={drawerRef}
         className="learn-drawer-container"
         role="dialog"
         aria-modal="true"
@@ -235,6 +281,17 @@ export function TopicDetailDrawer({
               <Play size={15} aria-hidden="true" />
               <span>Start Focus (25m)</span>
             </button>
+            {onScheduleStudy && (
+              <button
+                type="button"
+                className="button secondary learn-action-button"
+                onClick={() => onScheduleStudy(topic)}
+                aria-label="Schedule Study"
+              >
+                <Calendar size={15} aria-hidden="true" />
+                <span>Schedule Study</span>
+              </button>
+            )}
             <button
               type="button"
               className="button secondary learn-action-button"
@@ -387,6 +444,59 @@ export function TopicDetailDrawer({
               </ul>
             )}
           </section>
+
+          {/* Planned Study Commitments */}
+          {topicStudyBlocks.length > 0 && (
+            <section className="learn-drawer-section">
+              <div className="learn-section-header-row">
+                <h3 className="learn-section-heading">Planned Study ({topicStudyBlocks.length})</h3>
+                {onScheduleStudy && (
+                  <button
+                    type="button"
+                    className="button tertiary small"
+                    onClick={() => onScheduleStudy(topic)}
+                    aria-label="Schedule study for topic"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    <span>Schedule</span>
+                  </button>
+                )}
+              </div>
+              <ul className="learn-notes-list">
+                {topicStudyBlocks.map((block) => (
+                  <li key={block.id} className="learn-note-item">
+                    <Calendar size={15} aria-hidden="true" />
+                    <div className="learn-note-info">
+                      <strong className="learn-note-title">{block.title}</strong>
+                      <small className="learn-note-date">
+                        {block.date} · {block.plannedDurationMinutes}m planned · {block.status}
+                      </small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Assessments Covering This Topic */}
+          {topicAssessments.length > 0 && (
+            <section className="learn-drawer-section">
+              <h3 className="learn-section-heading">Covered in Assessments ({topicAssessments.length})</h3>
+              <ul className="learn-notes-list">
+                {topicAssessments.map((a) => (
+                  <li key={a.id} className="learn-note-item">
+                    <Award size={15} aria-hidden="true" />
+                    <div className="learn-note-info">
+                      <strong className="learn-note-title">{a.title} ({a.type})</strong>
+                      <small className="learn-note-date">
+                        {a.date} · {a.weightage ? `${a.weightage}% grade` : 'Milestone'}
+                      </small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Mastery History Timeline */}
           <section className="learn-drawer-section">

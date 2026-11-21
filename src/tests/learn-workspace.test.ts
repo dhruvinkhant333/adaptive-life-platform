@@ -433,6 +433,7 @@ describe('Learn Workspace — Domain Integration & Pedagogical Engine', () => {
         linkedTaskId: null,
         subjectId: subject.id,
         topicId: topic.id,
+        studyBlockId: null,
       };
       await repos.focus.save(session);
 

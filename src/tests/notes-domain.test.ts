@@ -471,7 +471,7 @@ describe('Backup Format v8 — Export, Import, Cascading & Collision Policy', ()
     });
 
     const exported = await sourceRepos.backup.exportData();
-    expect(exported.version).toBe(9);
+    expect(exported.version).toBe(11);
     expect(exported.data.notes).toHaveLength(2);
 
     // Target database

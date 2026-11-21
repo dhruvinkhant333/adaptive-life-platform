@@ -368,11 +368,12 @@ export function FocusPage({ data }: { data: AppData }) {
     return () => window.clearInterval(interval);
   }, [active?.status]);
   const left = active ? remainingMs(active, now) : duration * 60_000;
+  const { refreshFocus, showError } = data;
   useEffect(() => {
     if (active?.status === 'running' && left === 0) {
-      void data.refreshFocus().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
+      void refreshFocus().catch((e) => showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
     }
-  }, [active?.status, left]);
+  }, [active?.status, left, refreshFocus, showError]);
   const display = `${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
   const run = (action: () => Promise<void>) => { void action().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer action failed.')); };
   return <section className="page focus-page">

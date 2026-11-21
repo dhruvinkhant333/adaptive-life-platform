@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   Award,
   BookOpen,
+  Calendar,
+  CheckSquare,
   Clock,
   Edit2,
   FileText,
@@ -15,7 +17,10 @@ import {
 } from 'lucide-react';
 import type { AppData } from '../../app/types';
 import type {
+  AcademicAssessment,
   MasteryEvidence,
+  StudyPlanBlock,
+  StudyPlanBlockType,
   Subject,
   SubjectInput,
   SubjectUpdate,
@@ -26,6 +31,10 @@ import type {
   TopicMasteryState,
 } from '../../data/schemas';
 import { useSubjectHierarchy } from './hooks/useSubjectHierarchy';
+import { useAcademicSchedule } from './hooks/useAcademicSchedule';
+import { AssessmentDialog } from './AssessmentDialog';
+import { StudyBlockDialog } from './StudyBlockDialog';
+import { AssessmentDetailDrawer } from './AssessmentDetailDrawer';
 import { MasteryEvidenceModal } from './MasteryEvidenceModal';
 import { SubjectDialog } from './SubjectDialog';
 import { SyllabusExplorer } from './SyllabusExplorer';
@@ -35,6 +44,7 @@ import { TopicDialog } from './TopicDialog';
 import { ConfidenceRegressionModal } from './ConfidenceRegressionModal';
 import { isMasteryRegression } from './confidenceInteractions';
 import { Modal } from '../../components/dialogs/Modal';
+import { statusLabel } from '../../features/calendar/adapter';
 
 interface SubjectWorkspaceProps {
   subjectId: string;
@@ -44,7 +54,7 @@ interface SubjectWorkspaceProps {
   onDeleteSubject(id: string): Promise<void>;
 }
 
-type WorkspaceTab = 'syllabus' | 'notes' | 'focus';
+type WorkspaceTab = 'syllabus' | 'assessments' | 'study-plan' | 'notes' | 'focus';
 
 export function SubjectWorkspace({
   subjectId,
@@ -71,8 +81,30 @@ export function SubjectWorkspace({
     setTopicConfidence,
   } = useSubjectHierarchy(subjectId);
 
-  // Active view tab
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('syllabus');
+  const {
+    assessments,
+    studyBlocks,
+    createAssessment,
+    updateAssessment,
+    deleteAssessment,
+    createStudyBlock,
+    updateStudyBlock,
+    deleteStudyBlock,
+  } = useAcademicSchedule(subjectId);
+
+  // Active view tab synchronized with query param
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const initialTab = (searchParams.get('tab') as WorkspaceTab) || 'syllabus';
+  const [activeTab, setActiveTabState] = useState<WorkspaceTab>(
+    ['syllabus', 'assessments', 'schedule', 'notes'].includes(initialTab) ? initialTab : 'syllabus'
+  );
+  const setActiveTab = (tab: WorkspaceTab) => {
+    setActiveTabState(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    setSearchParams(next, { replace: true });
+  };
 
   // Modal dialog states
   const [editSubjectOpen, setEditSubjectOpen] = useState(false);
@@ -92,6 +124,29 @@ export function SubjectWorkspace({
     topic: SyllabusTopic | null;
     targetConfidence: number;
   }>({ open: false, topic: null, targetConfidence: 0 });
+
+  // Slice 3.3 Modal states
+  const [assessmentModalState, setAssessmentModalState] = useState<{
+    open: boolean;
+    assessment: AcademicAssessment | null;
+  }>({ open: false, assessment: null });
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<string | null>(null);
+
+  const [studyBlockModalState, setStudyBlockModalState] = useState<{
+    open: boolean;
+    studyBlock: StudyPlanBlock | null;
+    defaultTopicId?: string | null;
+    defaultAssessmentId?: string | null;
+    defaultDate?: string;
+    defaultBlockType?: StudyPlanBlockType;
+    defaultTitle?: string;
+  }>({ open: false, studyBlock: null });
+
+  // Filter states
+  const [assessmentStatusFilter, setAssessmentStatusFilter] = useState<string>('all');
+  const [assessmentTypeFilter, setAssessmentTypeFilter] = useState<string>('all');
+  const [studyModeFilter, setStudyModeFilter] = useState<string>('all');
+  const [studyStatusFilter, setStudyStatusFilter] = useState<string>('all');
 
   // Note creation dialog state
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
@@ -143,6 +198,41 @@ export function SubjectWorkspace({
     ),
   );
   const studyHours = (totalStudyMinutes / 60).toFixed(1);
+
+  // Memoized subject list for modal dialogs
+  const subjectsList = useMemo(() => (subject ? [subject] : []), [subject]);
+
+  // Derived filtered assessments
+  const selectedAssessment = useMemo(() => {
+    if (!selectedAssessmentId) return null;
+    return assessments.find((a) => a.id === selectedAssessmentId) ?? null;
+  }, [assessments, selectedAssessmentId]);
+
+  const filteredAssessments = useMemo(() => {
+    return assessments.filter((a) => {
+      if (assessmentStatusFilter !== 'all' && a.status !== assessmentStatusFilter) return false;
+      if (assessmentTypeFilter !== 'all' && a.type !== assessmentTypeFilter) return false;
+      return true;
+    });
+  }, [assessments, assessmentStatusFilter, assessmentTypeFilter]);
+
+  const upcomingAssessments = useMemo(() => {
+    return filteredAssessments.filter((a) => a.status === 'upcoming');
+  }, [filteredAssessments]);
+
+  // Derived filtered study blocks
+  const filteredStudyBlocks = useMemo(() => {
+    return studyBlocks.filter((b) => {
+      if (studyModeFilter !== 'all' && b.schedulingMode !== studyModeFilter) return false;
+      if (studyStatusFilter !== 'all' && b.status !== studyStatusFilter) return false;
+      return true;
+    });
+  }, [studyBlocks, studyModeFilter, studyStatusFilter]);
+
+  const totalPlannedStudyMinutes = studyBlocks
+    .filter((b) => b.status === 'scheduled')
+    .reduce((acc, b) => acc + b.plannedDurationMinutes, 0);
+  const plannedStudyHours = (totalPlannedStudyMinutes / 60).toFixed(1);
 
   // Handlers
   const handleStartFocus = (topic?: SyllabusTopic) => {
@@ -323,7 +413,16 @@ export function SubjectWorkspace({
         <button
           type="button"
           className="button tertiary small learn-back-btn"
-          onClick={() => navigate('/learn')}
+          onClick={() => {
+            const stateReturnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+            const queryReturnTo = searchParams.get('returnTo');
+            const target = (stateReturnTo && stateReturnTo.startsWith('/') && !stateReturnTo.startsWith('//'))
+              ? stateReturnTo
+              : (queryReturnTo && queryReturnTo.startsWith('/') && !queryReturnTo.startsWith('//'))
+                ? queryReturnTo
+                : '/learn';
+            navigate(target);
+          }}
           aria-label="Back to Learn overview"
         >
           <ArrowLeft size={15} aria-hidden="true" />
@@ -415,18 +514,30 @@ export function SubjectWorkspace({
         </div>
 
         <div className="learn-metric-card">
-          <AlertTriangle size={18} className="metric-icon text-warning" aria-hidden="true" />
+          <Calendar size={18} className="metric-icon text-accent" aria-hidden="true" />
           <div className="metric-content">
-            <span className="metric-value">{revisionTopics}</span>
-            <span className="metric-label">Topics in Revision</span>
+            <span className="metric-value">{plannedStudyHours} hrs</span>
+            <span className="metric-label">
+              Planned Study ({studyBlocks.length} blocks)
+            </span>
           </div>
         </div>
 
         <div className="learn-metric-card">
-          <FileText size={18} className="metric-icon text-notes" aria-hidden="true" />
+          <CheckSquare size={18} className="metric-icon text-notes" aria-hidden="true" />
           <div className="metric-content">
-            <span className="metric-value">{subjectNotes.length}</span>
-            <span className="metric-label">Connected Notes</span>
+            <span className="metric-value">{upcomingAssessments.length}</span>
+            <span className="metric-label">
+              Upcoming Assessments ({assessments.length} total)
+            </span>
+          </div>
+        </div>
+
+        <div className="learn-metric-card">
+          <AlertTriangle size={18} className="metric-icon text-warning" aria-hidden="true" />
+          <div className="metric-content">
+            <span className="metric-value">{revisionTopics}</span>
+            <span className="metric-label">Topics in Revision</span>
           </div>
         </div>
       </section>
@@ -442,6 +553,26 @@ export function SubjectWorkspace({
         >
           <BookOpen size={16} aria-hidden="true" />
           <span>Syllabus & Topics ({totalTopics})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'assessments'}
+          className={`learn-tab-btn ${activeTab === 'assessments' ? 'active' : ''}`}
+          onClick={() => setActiveTab('assessments')}
+        >
+          <CheckSquare size={16} aria-hidden="true" />
+          <span>Assessments ({assessments.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'study-plan'}
+          className={`learn-tab-btn ${activeTab === 'study-plan' ? 'active' : ''}`}
+          onClick={() => setActiveTab('study-plan')}
+        >
+          <Calendar size={16} aria-hidden="true" />
+          <span>Study Plan ({studyBlocks.length})</span>
         </button>
         <button
           type="button"
@@ -497,6 +628,338 @@ export function SubjectWorkspace({
             onStartFocus={handleStartFocus}
             onRequestMastery={(topic) => setMasteryEvidenceTopic(topic)}
           />
+        )}
+
+        {/* Tab 2: Assessments */}
+        {activeTab === 'assessments' && (
+          <section className="learn-assessments-tab-view" aria-label="Subject assessments">
+            <div className="learn-tab-controls-row">
+              <div className="learn-filter-group">
+                <label htmlFor="assessment-status-filter" className="sr-only">Filter by status</label>
+                <select
+                  id="assessment-status-filter"
+                  className="learn-filter-select"
+                  value={assessmentStatusFilter}
+                  onChange={(e) => setAssessmentStatusFilter(e.target.value)}
+                  aria-label="Filter by assessment status"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="upcoming">Upcoming</option>
+                  <option value="completed">Completed</option>
+                  <option value="graded">Graded</option>
+                </select>
+
+                <label htmlFor="assessment-type-filter" className="sr-only">Filter by type</label>
+                <select
+                  id="assessment-type-filter"
+                  className="learn-filter-select"
+                  value={assessmentTypeFilter}
+                  onChange={(e) => setAssessmentTypeFilter(e.target.value)}
+                  aria-label="Filter by assessment type"
+                >
+                  <option value="all">All types</option>
+                  <option value="exam">Exam</option>
+                  <option value="quiz">Quiz</option>
+                  <option value="assignment">Assignment</option>
+                  <option value="project">Project</option>
+                  <option value="presentation">Presentation</option>
+                  <option value="lab">Lab</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="button primary small"
+                onClick={() => setAssessmentModalState({ open: true, assessment: null })}
+                aria-label="New Assessment"
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>New Assessment</span>
+              </button>
+            </div>
+
+            {filteredAssessments.length === 0 ? (
+              <div className="learn-empty-tab-state" role="status">
+                <CheckSquare size={32} className="text-muted" aria-hidden="true" />
+                <h4>No assessments match the selected filter</h4>
+                <p>Add your syllabus exams, quizzes, labs, or coursework milestones to prepare systematically.</p>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => setAssessmentModalState({ open: true, assessment: null })}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  <span>Add Assessment</span>
+                </button>
+              </div>
+            ) : (
+              <div className="learn-assessments-grid">
+                {filteredAssessments.map((assessment) => {
+                  const coveredTopicNames = allTopics
+                    .filter((t) => assessment.topicIds.includes(t.id))
+                    .map((t) => t.title);
+                  const typeName = statusLabel[assessment.type] ?? assessment.type;
+                  const statusName = statusLabel[assessment.status] ?? assessment.status;
+
+                  return (
+                    <article key={assessment.id} className="learn-assessment-card">
+                      <div className="card-header-row">
+                        <div className="card-badge-group">
+                          <span className={`assessment-type-pill type-${assessment.type}`}>
+                            {typeName}
+                          </span>
+                          {assessment.weightage !== null && assessment.weightage !== undefined && (
+                            <span className="weightage-pill">
+                              {assessment.weightage}% weight
+                            </span>
+                          )}
+                        </div>
+                        <span className={`status-pill status-${assessment.status}`}>
+                          {statusName}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="card-title clickable-title"
+                        onClick={() => setSelectedAssessmentId(assessment.id)}
+                        title="View details and preparation tasks"
+                        aria-label={`View details for ${assessment.title}`}
+                      >
+                        {assessment.title}
+                      </button>
+
+                      <div className="card-meta-row">
+                        <span className="card-meta-item">
+                          <Calendar size={14} aria-hidden="true" />
+                          <span>{assessment.date}</span>
+                        </span>
+                        {assessment.time && (
+                          <span className="card-meta-item">
+                            <Clock size={14} aria-hidden="true" />
+                            <span>{assessment.time} {assessment.timeZone ? `(${assessment.timeZone})` : ''}</span>
+                          </span>
+                        )}
+                        {assessment.score !== null && assessment.score !== undefined && (
+                          <span className="card-meta-item">
+                            <Award size={14} aria-hidden="true" />
+                            <span>Grade: {assessment.score}{assessment.maxScore ? ` / ${assessment.maxScore}` : ''}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {coveredTopicNames.length > 0 && (
+                        <div className="card-syllabus-summary">
+                          <span>Covers: {coveredTopicNames.slice(0, 2).join(', ')}{coveredTopicNames.length > 2 ? ` +${coveredTopicNames.length - 2} more` : ''}</span>
+                        </div>
+                      )}
+
+                      <div className="card-footer-actions">
+                        <button
+                          type="button"
+                          className="button tertiary small"
+                          onClick={() => setSelectedAssessmentId(assessment.id)}
+                          aria-label={`Open details for ${assessment.title}`}
+                        >
+                          Details & Tasks
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button small"
+                          onClick={() => setAssessmentModalState({ open: true, assessment })}
+                          title="Edit assessment"
+                          aria-label={`Edit ${assessment.title}`}
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button small danger-hover"
+                          onClick={async () => {
+                            if (window.confirm(`Delete assessment "${assessment.title}"? Associated prep tasks will be retained as subject tasks.`)) {
+                              await deleteAssessment(assessment.id);
+                              notify('Assessment deleted.');
+                            }
+                          }}
+                          title="Delete assessment"
+                          aria-label={`Delete ${assessment.title}`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Tab 3: Study Plan */}
+        {activeTab === 'study-plan' && (
+          <section className="learn-study-plan-tab-view" aria-label="Subject study plan">
+            <div className="learn-tab-controls-row">
+              <div className="learn-filter-group">
+                <label htmlFor="study-mode-filter" className="sr-only">Filter by mode</label>
+                <select
+                  id="study-mode-filter"
+                  className="learn-filter-select"
+                  value={studyModeFilter}
+                  onChange={(e) => setStudyModeFilter(e.target.value)}
+                  aria-label="Filter by scheduling mode"
+                >
+                  <option value="all">All modes</option>
+                  <option value="timed">Timed interval</option>
+                  <option value="all_day">All day</option>
+                  <option value="date_only">Date only (flexible)</option>
+                </select>
+
+                <label htmlFor="study-status-filter" className="sr-only">Filter by status</label>
+                <select
+                  id="study-status-filter"
+                  className="learn-filter-select"
+                  value={studyStatusFilter}
+                  onChange={(e) => setStudyStatusFilter(e.target.value)}
+                  aria-label="Filter by study block status"
+                >
+                  <option value="all">All statuses</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                className="button primary small"
+                onClick={() => setStudyBlockModalState({ open: true, studyBlock: null })}
+                aria-label="Schedule Study Block"
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>Schedule Study Block</span>
+              </button>
+            </div>
+
+            {filteredStudyBlocks.length === 0 ? (
+              <div className="learn-empty-tab-state" role="status">
+                <Calendar size={32} className="text-muted" aria-hidden="true" />
+                <h4>No study blocks match the selected filter</h4>
+                <p>Plan deliberate study sessions for topics or assessment prep to organize your academic calendar.</p>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => setStudyBlockModalState({ open: true, studyBlock: null })}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  <span>Schedule Study Block</span>
+                </button>
+              </div>
+            ) : (
+              <div className="learn-study-blocks-grid">
+                {filteredStudyBlocks.map((block) => {
+                  const linkedTopic = block.topicId ? allTopics.find((t) => t.id === block.topicId) : null;
+                  const linkedAssessment = block.assessmentId ? assessments.find((a) => a.id === block.assessmentId) : null;
+                  const modeLabel = block.schedulingMode === 'timed' ? 'Timed' : block.schedulingMode === 'all_day' ? 'All Day' : 'Flexible Date';
+                  const typeName = statusLabel[block.blockType] ?? block.blockType;
+                  const statusName = statusLabel[block.status] ?? block.status;
+
+                  return (
+                    <article key={block.id} className="learn-study-block-card">
+                      <div className="card-header-row">
+                        <div className="card-badge-group">
+                          <span className="block-mode-pill">{modeLabel}</span>
+                          <span className="block-type-pill">{typeName}</span>
+                        </div>
+                        <span className={`block-status-pill status-${block.status}`}>
+                          {statusName}
+                        </span>
+                      </div>
+
+                      <h4 className="card-title">{block.title}</h4>
+
+                      <div className="card-meta-row">
+                        <span className="card-meta-item">
+                          <Calendar size={14} aria-hidden="true" />
+                          <span>{block.date}</span>
+                        </span>
+                        {block.schedulingMode === 'timed' && block.startTime && block.endTime && (
+                          <span className="card-meta-item">
+                            <Clock size={14} aria-hidden="true" />
+                            <span>{block.startTime}–{block.endTime}</span>
+                          </span>
+                        )}
+                        <span className="card-meta-item">
+                          <Timer size={14} aria-hidden="true" />
+                          <span>{block.plannedDurationMinutes}m planned {block.actualMinutes !== undefined && block.actualMinutes > 0 ? `· ${block.actualMinutes}m actual` : ''}</span>
+                        </span>
+                      </div>
+
+                      {(linkedTopic || linkedAssessment) && (
+                        <div className="card-pills-row">
+                          {linkedTopic && (
+                            <span className="card-count-pill">
+                              Topic: {linkedTopic.title}
+                            </span>
+                          )}
+                          {linkedAssessment && (
+                            <span className="card-count-pill">
+                              Prep: {linkedAssessment.title}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="card-footer-actions">
+                        <button
+                          type="button"
+                          className="button primary small"
+                          onClick={() => {
+                            data.startFocus(
+                              block.plannedDurationMinutes,
+                              null,
+                              subjectId,
+                              block.topicId || null,
+                              block.id,
+                            );
+                            notify(`Focus session started for ${block.title}`);
+                            navigate('/focus');
+                          }}
+                          aria-label={`Start Focus for ${block.title}`}
+                        >
+                          <Play size={13} aria-hidden="true" />
+                          <span>Focus</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button small"
+                          onClick={() => setStudyBlockModalState({ open: true, studyBlock: block })}
+                          title="Edit study block"
+                          aria-label={`Edit ${block.title}`}
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button small danger-hover"
+                          onClick={async () => {
+                            if (window.confirm(`Delete study block "${block.title}"? Completed focus records will remain preserved.`)) {
+                              await deleteStudyBlock(block.id);
+                              notify('Study block deleted.');
+                            }
+                          }}
+                          title="Delete study block"
+                          aria-label={`Delete ${block.title}`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
 
         {/* Tab 2: Connected Study Notes */}
@@ -660,7 +1123,17 @@ export function SubjectWorkspace({
         unitTitle={selectedTopicUnit}
         notes={data.notes}
         focusSessions={data.completedFocus}
+        studyBlocks={studyBlocks}
+        assessments={assessments}
         onStartFocus={(topic) => handleStartFocus(topic)}
+        onScheduleStudy={(topic) => {
+          setStudyBlockModalState({
+            open: true,
+            studyBlock: null,
+            defaultTopicId: topic.id,
+            defaultTitle: `Study: ${topic.title}`,
+          });
+        }}
         onConfidenceChange={handleConfidenceChange}
         onMasteryStateChange={handleMasteryStateChange}
         onRequestMasteryEvidence={(topic) => setMasteryEvidenceTopic(topic)}
@@ -670,6 +1143,87 @@ export function SubjectWorkspace({
           setTopicModalState({ open: true, unitId: topic.unitId, topic });
         }}
       />
+
+      {/* Assessment Detail Drawer */}
+      {selectedAssessment && (
+        <AssessmentDetailDrawer
+          open={Boolean(selectedAssessment)}
+          onClose={() => setSelectedAssessmentId(null)}
+          assessment={selectedAssessment}
+          subject={subject}
+          units={units}
+          studyBlocks={studyBlocks}
+          data={data}
+          notify={notify}
+          onEditAssessment={(assessment) => {
+            setSelectedAssessmentId(null);
+            setAssessmentModalState({ open: true, assessment });
+          }}
+          onDeleteAssessment={async (assessmentId) => {
+            await deleteAssessment(assessmentId);
+            setSelectedAssessmentId(null);
+            await data.refreshTasks();
+            notify('Assessment deleted.');
+          }}
+          onScheduleStudyBlock={(assessmentId) => {
+            const a = assessments.find((item) => item.id === assessmentId);
+            setStudyBlockModalState({
+              open: true,
+              studyBlock: null,
+              defaultAssessmentId: assessmentId,
+              defaultTitle: a ? `Prep: ${a.title}` : 'Study Session',
+            });
+          }}
+        />
+      )}
+
+      {/* Assessment Dialog */}
+      {assessmentModalState.open && (
+        <AssessmentDialog
+          open={assessmentModalState.open}
+          onClose={() => setAssessmentModalState({ open: false, assessment: null })}
+          assessment={assessmentModalState.assessment}
+          subjects={subjectsList}
+          defaultSubjectId={subjectId}
+          units={units}
+          onSubmit={async (input) => {
+            if (assessmentModalState.assessment) {
+              await updateAssessment(assessmentModalState.assessment.id, input);
+              notify('Assessment updated.');
+            } else {
+              await createAssessment(input);
+              notify('Assessment created.');
+            }
+            setAssessmentModalState({ open: false, assessment: null });
+          }}
+        />
+      )}
+
+      {/* Study Block Dialog */}
+      {studyBlockModalState.open && (
+        <StudyBlockDialog
+          open={studyBlockModalState.open}
+          onClose={() => setStudyBlockModalState({ open: false, studyBlock: null })}
+          studyBlock={studyBlockModalState.studyBlock}
+          subjects={subjectsList}
+          defaultSubjectId={subjectId}
+          defaultTopicId={studyBlockModalState.defaultTopicId}
+          defaultAssessmentId={studyBlockModalState.defaultAssessmentId}
+          defaultDate={studyBlockModalState.defaultDate}
+          defaultBlockType={studyBlockModalState.defaultBlockType}
+          defaultTitle={studyBlockModalState.defaultTitle}
+          onSubmit={async (input) => {
+            if (studyBlockModalState.studyBlock) {
+              await updateStudyBlock(studyBlockModalState.studyBlock.id, input);
+              notify('Study block updated.');
+            } else {
+              await createStudyBlock(input);
+              notify('Study block scheduled.');
+            }
+            setStudyBlockModalState({ open: false, studyBlock: null });
+          }}
+        />
+      )}
 
       {/* Mastery Evidence Modal */}
       {masteryEvidenceTopic && (

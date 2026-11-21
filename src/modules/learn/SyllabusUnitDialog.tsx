@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Modal } from '../../components/dialogs/Modal';
 import type { SyllabusUnit, SyllabusUnitInput } from '../../data/schemas';
 
@@ -105,35 +106,43 @@ export function SyllabusUnitDialog({
           />
         </div>
 
-        <div className="form-group">
-          <label htmlFor="unit-weightage-input">
-            <b>Exam Weightage (%)</b>
-          </label>
-          <input
-            id="unit-weightage-input"
-            type="number"
-            min={0}
-            max={100}
-            className="input"
-            placeholder="e.g. 25 (Optional)"
-            value={weightage}
-            onChange={(e) => setWeightage(e.target.value)}
-          />
-        </div>
+        <details className="alp-form-collapsible" open>
+          <summary className="alp-form-collapsible-summary">
+            <span>Additional Details (Weightage, Objectives)</span>
+            <ChevronDown size={14} />
+          </summary>
+          <div className="alp-form-collapsible-content">
+            <div className="form-group">
+              <label htmlFor="unit-weightage-input">
+                <b>Exam Weightage (%)</b>
+              </label>
+              <input
+                id="unit-weightage-input"
+                type="number"
+                min={0}
+                max={100}
+                className="input"
+                placeholder="e.g. 25 (Optional)"
+                value={weightage}
+                onChange={(e) => setWeightage(e.target.value)}
+              />
+            </div>
 
-        <div className="form-group">
-          <label htmlFor="unit-desc-input">
-            <b>Description / Objectives</b>
-          </label>
-          <textarea
-            id="unit-desc-input"
-            className="input textarea"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Key concepts, chapters covered, and primary learning outcomes..."
-          />
-        </div>
+            <div className="form-group">
+              <label htmlFor="unit-desc-input">
+                <b>Description / Objectives</b>
+              </label>
+              <textarea
+                id="unit-desc-input"
+                className="input textarea"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Key concepts, chapters covered, and primary learning outcomes..."
+              />
+            </div>
+          </div>
+        </details>
 
         <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="button secondary" onClick={onClose} disabled={submitting}>

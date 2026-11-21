@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   BookOpen,
+  Calendar,
   Edit2,
   GraduationCap,
   Play,
@@ -14,12 +15,17 @@ import type {
   AcademicProfile,
   AcademicProfileInput,
   GradingScale,
+  StudyPlanBlockType,
   Subject,
   SubjectInput,
   SyllabusTopic,
 } from '../../data/schemas';
+import { addDays, toDateKey } from '../../utils/dates';
 import { AcademicProfileDialog } from './AcademicProfileDialog';
 import { SubjectDialog } from './SubjectDialog';
+import { StudyBlockDialog } from './StudyBlockDialog';
+import { useStudyPlanner } from './hooks/useStudyPlanner';
+import { getLearningTerms } from './utils/learningContext';
 
 interface AcademicOverviewProps {
   data: AppData;
@@ -58,6 +64,16 @@ function formatScaleLabel(scale: GradingScale): string {
   }
 }
 
+function getDaysRemaining(dateKey: string, today: string): string {
+  if (dateKey === today) return 'Today';
+  const diffDays = Math.ceil(
+    (new Date(dateKey + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) /
+      (1000 * 60 * 60 * 24),
+  );
+  if (diffDays === 1) return 'Tomorrow';
+  return `in ${diffDays} days`;
+}
+
 export function AcademicOverview({
   data,
   notify,
@@ -72,9 +88,38 @@ export function AcademicOverview({
   // Modals state
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [subjectDialogOpen, setSubjectDialogOpen] = useState(false);
+  const [studyBlockModalState, setStudyBlockModalState] = useState<{
+    open: boolean;
+    defaultSubjectId?: string;
+    defaultTopicId?: string | null;
+    defaultAssessmentId?: string | null;
+    defaultBlockType?: StudyPlanBlockType;
+    defaultTitle?: string;
+    defaultDate?: string;
+  }>({
+    open: false,
+  });
 
   // Filter semester
   const [selectedSemester, setSelectedSemester] = useState<string>('current');
+  const [radarExpanded, setRadarExpanded] = useState(false);
+
+  // Study Planner Hook for recommendations, assessments, and study blocks
+  const {
+    recommendations,
+    assessments,
+    createStudyBlock,
+    refresh: refreshPlanner,
+  } = useStudyPlanner();
+
+  const todayKey = useMemo(() => toDateKey(new Date()), []);
+
+  const examHorizon = useMemo(() => {
+    const horizonEnd = addDays(todayKey, 14);
+    return assessments
+      .filter((a) => a.date >= todayKey && a.date <= horizonEnd)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [assessments, todayKey]);
 
   // Topics per subject state
   const [topicsMap, setTopicsMap] = useState<Record<string, SyllabusTopic[]>>({});
@@ -112,21 +157,6 @@ export function AcademicOverview({
     };
   }, [subjects]);
 
-  // Aggregate topics needing revision across all active subjects
-  const revisionTopics = useMemo(() => {
-    const list: Array<{ topic: SyllabusTopic; subject: Subject }> = [];
-    for (const subject of subjects) {
-      if (subject.status !== 'active') continue;
-      const topics = topicsMap[subject.id] || [];
-      for (const topic of topics) {
-        if (topic.masteryState === 'revision') {
-          list.push({ topic, subject });
-        }
-      }
-    }
-    return list;
-  }, [subjects, topicsMap]);
-
   // Filtered subjects based on selected semester
   const filteredSubjects = useMemo(() => {
     if (selectedSemester === 'all') return subjects;
@@ -157,6 +187,22 @@ export function AcademicOverview({
     notify(`Focus session started for ${topic.title}`);
     navigate('/focus');
   };
+
+  const terms = useMemo(() => getLearningTerms(profile?.degree), [profile]);
+
+  const isAcademic = useMemo(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.localStorage?.getItem('alp_learning_track');
+        if (stored && ['professional', 'vocational', 'self_directed'].includes(stored)) {
+          return false;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return terms.profileLabel === 'Academic Degree';
+  }, [terms]);
 
   if (loading) {
     return <div className="page-loading" role="status">Loading academic workspace…</div>;
@@ -202,28 +248,41 @@ export function AcademicOverview({
               </div>
             </div>
 
-            <div className="learn-profile-meta-pills">
-              <span className="learn-meta-pill">
-                Semester {profile.currentSemester} of {profile.totalSemesters}
-              </span>
-              <span className="learn-meta-pill">{formatScaleLabel(profile.gradingScale)}</span>
-              <span className="learn-meta-pill">{formatTargetGrade(profile)}</span>
-            </div>
+            {isAcademic ? (
+              <>
+                <div className="learn-profile-meta-pills">
+                  <span className="learn-meta-pill">
+                    {terms.stageLabel} {profile.currentSemester} of {profile.totalSemesters}
+                  </span>
+                  <span className="learn-meta-pill">{formatScaleLabel(profile.gradingScale)}</span>
+                  <span className="learn-meta-pill">{formatTargetGrade(profile)}</span>
+                </div>
 
-            {/* Semester progress bar */}
-            <div
-              className="learn-sem-progress-bar"
-              role="progressbar"
-              aria-valuenow={profile.currentSemester}
-              aria-valuemin={1}
-              aria-valuemax={profile.totalSemesters}
-              aria-label={`Academic degree progress: ${currentSemesterProgress}% completed`}
-            >
-              <div
-                className="learn-sem-progress-fill"
-                style={{ width: `${currentSemesterProgress}%` }}
-              />
-            </div>
+                {/* Semester progress bar */}
+                <div
+                  className="learn-sem-progress-bar"
+                  role="progressbar"
+                  aria-valuenow={profile.currentSemester}
+                  aria-valuemin={1}
+                  aria-valuemax={profile.totalSemesters}
+                  aria-label={`Academic degree progress: ${currentSemesterProgress}% completed`}
+                >
+                  <div
+                    className="learn-sem-progress-fill"
+                    style={{ width: `${currentSemesterProgress}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="learn-profile-meta-pills">
+                <span className="learn-meta-pill learn-meta-track">
+                  {terms.profileLabel}
+                </span>
+                <span className="learn-meta-pill">
+                  {subjects.filter((s) => s.status === 'active').length} Active {terms.subjectsLabel}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="learn-profile-actions">
@@ -240,53 +299,215 @@ export function AcademicOverview({
         </section>
       )}
 
-      {/* 2. Revision Radar (cross-subject topics needing attention) */}
-      {revisionTopics.length > 0 && (
+      {/* Continue Studying Quick-Action */}
+      {recommendations.length > 0 && (() => {
+        const topRec = recommendations[0];
+        const topSubject = subjects.find((s) => s.id === topRec.subjectId);
+        const topTopic = topicsMap[topRec.subjectId]?.find((t) => t.id === topRec.topicId);
+        if (!topTopic || !topSubject) return null;
+        return (
+          <section className="learn-continue-card" aria-label="Continue studying recommendation">
+            <div className="learn-continue-content">
+              <div className="learn-continue-badge">
+                <Play size={13} aria-hidden="true" />
+                <span>Continue Studying</span>
+              </div>
+              <h3 className="learn-continue-title">{topTopic.title}</h3>
+              <p className="learn-continue-subtitle">
+                {topSubject.name} {topSubject.code ? `(${topSubject.code})` : ''} · {topRec.reason}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button primary small learn-continue-btn"
+              onClick={() => handleStartTopicFocus(topTopic, topSubject)}
+              aria-label={`Start studying ${topTopic.title}`}
+            >
+              <Play size={14} aria-hidden="true" />
+              <span>Study Now ({topTopic.estimatedMinutes || 25}m)</span>
+            </button>
+          </section>
+        );
+      })()}
+
+      {/* 2. Revision Radar (prioritized recommendations) */}
+      {recommendations.length > 0 && (
         <section className="learn-revision-radar" aria-label="Revision radar">
           <div className="learn-radar-header">
             <div className="learn-radar-title">
               <AlertTriangle size={18} className="text-warning" aria-hidden="true" />
-              <h3>Revision Radar ({revisionTopics.length})</h3>
+              <h3>Revision Radar ({recommendations.length})</h3>
             </div>
-            <small>Topics with regressed confidence requiring active review</small>
+            {recommendations.length > 2 && (
+              <button
+                type="button"
+                className="learn-radar-toggle-btn"
+                onClick={() => setRadarExpanded((prev) => !prev)}
+                aria-expanded={radarExpanded}
+                aria-label={radarExpanded ? 'Show fewer recommendations' : `Show all ${recommendations.length} recommendations`}
+              >
+                {radarExpanded ? 'Show Less' : `Show All (${recommendations.length})`}
+              </button>
+            )}
+            <small>Curriculum topics prioritized by upcoming exams, retention status, and mastery progress</small>
           </div>
 
           <div className="learn-radar-items-grid">
-            {revisionTopics.map(({ topic, subject }) => (
-              <div key={topic.id} className="learn-radar-card">
-                <div className="learn-radar-card-top">
-                  <span
-                    className="learn-radar-subject"
-                    style={{ borderColor: subject.color, color: subject.color }}
-                  >
-                    {subject.code || subject.name}
-                  </span>
-                  <span className="learn-radar-conf">
-                    Confidence: {topic.confidence === 0 ? 'Unassessed' : `${topic.confidence}/5`}
-                  </span>
+            {(radarExpanded ? recommendations : recommendations.slice(0, 8)).map((rec) => {
+              const subject = subjects.find((s) => s.id === rec.subjectId);
+              const topic = topicsMap[rec.subjectId]?.find((t) => t.id === rec.topicId);
+              return (
+                <div key={rec.topicId} className="learn-radar-card">
+                  <div className="learn-radar-card-top">
+                    <span
+                      className="learn-radar-subject"
+                      style={{
+                        borderColor: subject?.color ?? 'var(--line)',
+                        color: subject?.color ?? 'var(--fg)',
+                      }}
+                    >
+                      {subject?.code || subject?.name || 'Subject'}
+                    </span>
+                    <span className="learn-radar-conf">
+                      Confidence: {rec.confidence === 0 ? 'Unassessed' : `${rec.confidence}/5`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className={`learn-reason-badge tier-${rec.tier}`}>
+                      {rec.reason}
+                    </span>
+                  </div>
+                  <strong className="learn-radar-topic-title" title={rec.topicTitle}>
+                    {rec.topicTitle}
+                  </strong>
+                  <div className="learn-radar-card-actions">
+                    {topic && subject && (
+                      <button
+                        type="button"
+                        className="button primary small"
+                        onClick={() => handleStartTopicFocus(topic, subject)}
+                        aria-label={`Review ${topic.title}`}
+                      >
+                        <Play size={12} aria-hidden="true" />
+                        <span>Review ({topic.estimatedMinutes || 25}m)</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() =>
+                        setStudyBlockModalState({
+                          open: true,
+                          defaultSubjectId: rec.subjectId,
+                          defaultTopicId: rec.topicId,
+                          defaultAssessmentId: rec.assessmentId ?? undefined,
+                          defaultBlockType: rec.tier === 'critical_exam' ? 'exam_prep' : 'revision',
+                          defaultTitle:
+                            rec.tier === 'critical_exam'
+                              ? `Prep: ${rec.topicTitle}`
+                              : `Revise: ${rec.topicTitle}`,
+                          defaultDate: addDays(todayKey, 1),
+                        })
+                      }
+                      aria-label={`Schedule study session for ${rec.topicTitle}`}
+                    >
+                      <Calendar size={12} aria-hidden="true" />
+                      <span>Schedule</span>
+                    </button>
+                    {subject && (
+                      <button
+                        type="button"
+                        className="button tertiary small"
+                        onClick={() => navigate(`/learn/subjects/${subject.id}`)}
+                        aria-label={`View syllabus for ${subject.name}`}
+                      >
+                        <span>View Syllabus</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <strong className="learn-radar-topic-title">{topic.title}</strong>
-                <div className="learn-radar-card-actions">
-                  <button
-                    type="button"
-                    className="button primary small"
-                    onClick={() => handleStartTopicFocus(topic, subject)}
-                    aria-label={`Review ${topic.title}`}
-                  >
-                    <Play size={12} aria-hidden="true" />
-                    <span>Review ({topic.estimatedMinutes}m)</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button tertiary small"
-                    onClick={() => navigate(`/learn/subjects/${subject.id}`)}
-                    aria-label={`View syllabus for ${subject.name}`}
-                  >
-                    <span>View Syllabus</span>
-                  </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. Exam Horizon (upcoming assessments in next 14 days) */}
+      {examHorizon.length > 0 && (
+        <section className="learn-exam-horizon" aria-label="Exam horizon">
+          <div className="learn-horizon-header">
+            <div className="learn-horizon-title">
+              <Calendar size={18} className="text-accent" aria-hidden="true" />
+              <h3>Exam Horizon ({examHorizon.length})</h3>
+            </div>
+            <small>Assessments scheduled within the next 14 days</small>
+          </div>
+
+          <div className="learn-horizon-grid">
+            {examHorizon.map((assessment) => {
+              const subject = subjects.find((s) => s.id === assessment.subjectId);
+              const daysLabel = getDaysRemaining(assessment.date, todayKey);
+              return (
+                <div key={assessment.id} className="learn-horizon-card">
+                  <div className="learn-horizon-card-top">
+                    <span
+                      className="learn-radar-subject"
+                      style={{
+                        borderColor: subject?.color ?? 'var(--line)',
+                        color: subject?.color ?? 'var(--fg)',
+                      }}
+                    >
+                      {subject?.code || subject?.name || 'Subject'}
+                    </span>
+                    <span className="learn-horizon-days">{daysLabel}</span>
+                  </div>
+                  <strong className="learn-horizon-title-text" title={assessment.title}>
+                    {assessment.title}
+                  </strong>
+                  <div className="learn-horizon-meta">
+                    <span>{assessment.type.toUpperCase()}</span>
+                    {assessment.weightage !== null && (
+                      <>
+                        <span>·</span>
+                        <span>{assessment.weightage}% weight</span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>{assessment.date}</span>
+                  </div>
+                  <div className="learn-radar-card-actions">
+                    <button
+                      type="button"
+                      className="button primary small"
+                      onClick={() =>
+                        setStudyBlockModalState({
+                          open: true,
+                          defaultSubjectId: assessment.subjectId,
+                          defaultAssessmentId: assessment.id,
+                          defaultBlockType: 'exam_prep',
+                          defaultTitle: `Prep: ${assessment.title}`,
+                          defaultDate: assessment.date > todayKey ? todayKey : assessment.date,
+                        })
+                      }
+                      aria-label={`Plan study session for ${assessment.title}`}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>Plan Study</span>
+                    </button>
+                    {subject && (
+                      <button
+                        type="button"
+                        className="button tertiary small"
+                        onClick={() => navigate(`/learn/subjects/${subject.id}`)}
+                        aria-label={`View subject ${subject.name}`}
+                      >
+                        <span>View Subject</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -295,7 +516,7 @@ export function AcademicOverview({
       <section className="learn-subjects-section" aria-label="Academic subjects">
         <div className="learn-section-toolbar">
           <div className="learn-toolbar-left">
-            <h2>Course Subjects</h2>
+            <h2>{terms.subjectsLabel}</h2>
             <span className="learn-subject-count-pill">{filteredSubjects.length}</span>
           </div>
 
@@ -317,6 +538,26 @@ export function AcademicOverview({
               <span>Add Subject</span>
             </button>
           </div>
+        </div>
+
+        {/* Mobile Semester Select */}
+        <div className="learn-semester-select-wrapper">
+          <label htmlFor="mobile-semester-filter" className="sr-only">
+            Filter courses by semester
+          </label>
+          <select
+            id="mobile-semester-filter"
+            className="learn-semester-select"
+            value={selectedSemester}
+            onChange={(e) => setSelectedSemester(e.target.value)}
+            aria-label="Filter courses by semester"
+          >
+            {semesterTabs.map((tab) => (
+              <option key={tab.id} value={tab.id}>
+                {tab.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Semester Filter Tabs */}
@@ -452,6 +693,27 @@ export function AcademicOverview({
           }}
           profileId={profile.id}
           defaultSemester={profile.currentSemester}
+        />
+      )}
+
+      {/* Study Block Creation Modal */}
+      {studyBlockModalState.open && (
+        <StudyBlockDialog
+          open={studyBlockModalState.open}
+          onClose={() => setStudyBlockModalState({ open: false })}
+          subjects={subjects}
+          defaultSubjectId={studyBlockModalState.defaultSubjectId}
+          defaultTopicId={studyBlockModalState.defaultTopicId}
+          defaultAssessmentId={studyBlockModalState.defaultAssessmentId}
+          defaultBlockType={studyBlockModalState.defaultBlockType}
+          defaultTitle={studyBlockModalState.defaultTitle}
+          defaultDate={studyBlockModalState.defaultDate}
+          onSubmit={async (input) => {
+            await createStudyBlock(input);
+            await refreshPlanner();
+            setStudyBlockModalState({ open: false });
+            notify('Study session scheduled.');
+          }}
         />
       )}
     </div>

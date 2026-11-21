@@ -396,4 +396,287 @@ test.describe('Learn & Academics Workspace (Slice 2)', () => {
     await expect(reloadedTopicRow.getByText('(4/5)')).toBeVisible();
     await expect(reloadedTopicRow.getByText('Mastered')).toBeVisible();
   });
+
+  test('Gate 5.2 — direct navigation and hard refresh on /learn does not blank the screen', async ({ page }) => {
+    // 1. Direct navigation to /learn with empty database
+    await page.goto('/learn');
+    await expect(page.getByRole('heading', { name: 'Welcome to Learn & Academics' })).toBeVisible();
+
+    // 2. Hard reload on /learn
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Welcome to Learn & Academics' })).toBeVisible();
+    await expect(page.locator('body')).not.toBeEmpty();
+
+    // 3. Navigate away and back
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Today, at your pace.' })).toBeVisible();
+    await page.goto('/learn');
+    await expect(page.getByRole('heading', { name: 'Welcome to Learn & Academics' })).toBeVisible();
+  });
+
+  test('Gate 5.2 — mobile learning hierarchy, continue studying, native semester filter, and horizontal containment across viewports', async ({ page }) => {
+    // 1. Navigate to establish origin, then seed populated profile with subjects, topics, and assessments
+    await page.goto('/learn');
+    const now = Date.now();
+    await page.evaluate(async (timestamp) => {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open('adaptive-life');
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction([
+            'academicProfiles',
+            'subjects',
+            'syllabusUnits',
+            'syllabusTopics',
+            'academicAssessments',
+            'studyPlanBlocks',
+          ], 'readwrite');
+
+          tx.objectStore('academicProfiles').put({
+            id: 'prof_mobile_test',
+            institution: 'MIT',
+            degree: 'B.S. Artificial Intelligence',
+            currentSemester: 1,
+            totalSemesters: 8,
+            gradingScale: 'letter',
+            targetGpa: 3.9,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+
+          tx.objectStore('subjects').put({
+            id: 'sub_mobile_1',
+            profileId: 'prof_mobile_test',
+            name: 'Linear Algebra & Optimization',
+            code: '18.06',
+            color: '#6366f1',
+            semester: 1,
+            status: 'active',
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+
+          tx.objectStore('subjects').put({
+            id: 'sub_mobile_2',
+            profileId: 'prof_mobile_test',
+            name: 'Principles of Autonomy',
+            code: '6.834',
+            color: '#ec4899',
+            semester: 2,
+            status: 'active',
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+
+          tx.objectStore('syllabusUnits').put({
+            id: 'unit_mobile_1',
+            subjectId: 'sub_mobile_1',
+            unitNumber: 1,
+            title: 'Matrix Factorizations',
+            description: '',
+            weightage: null,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+
+          tx.objectStore('syllabusTopics').put({
+            id: 'top_mobile_1',
+            subjectId: 'sub_mobile_1',
+            unitId: 'unit_mobile_1',
+            title: 'Singular Value Decomposition (SVD)',
+            position: 0,
+            masteryState: 'revision',
+            confidence: 2,
+            difficulty: 'medium',
+            estimatedMinutes: 30,
+            targetCompletionDate: null,
+            completedAt: null,
+            masteryEvidence: null,
+            masteryHistory: [],
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }, now);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'B.S. Artificial Intelligence' })).toBeVisible();
+
+    // Test viewports: 320, 360, 375, 390, 414
+    for (const width of [320, 360, 375, 390, 414]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(100);
+
+      // Verify no horizontal overflow
+      const overflow = await page.evaluate(() => {
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          hasOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(overflow.hasOverflow).toBe(false);
+
+      // Verify Continue Studying card is visible and accessible
+      const continueCard = page.getByRole('region', { name: 'Continue studying recommendation' });
+      await expect(continueCard).toBeVisible();
+      await expect(continueCard.getByText('Singular Value Decomposition (SVD)')).toBeVisible();
+
+      // Verify mobile semester select is visible and functional
+      const semesterSelect = page.locator('#mobile-semester-filter');
+      await expect(semesterSelect).toBeVisible();
+      const subjectsGrid = page.locator('.learn-subjects-grid');
+      await semesterSelect.selectOption('2');
+      await expect(subjectsGrid.getByText('Principles of Autonomy')).toBeVisible();
+      await expect(subjectsGrid.getByText('Linear Algebra & Optimization')).not.toBeVisible();
+      await semesterSelect.selectOption('1');
+      await expect(subjectsGrid.getByText('Linear Algebra & Optimization')).toBeVisible();
+    }
+  });
+
+  test('Gate 5.2 — context-sensitive AcademicProfileDialog renders track-specific fields without schema migration', async ({ page }) => {
+    await page.goto('/learn');
+
+    // 1. Open setup dialog
+    await page.getByRole('button', { name: 'Set Up Academic Profile' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set Up Academic Profile' });
+    await expect(dialog).toBeVisible();
+
+    // In student track: semesters and grading scale are visible
+    await expect(dialog.getByLabel('Total Semesters')).toBeVisible();
+    await expect(dialog.getByLabel('Current Semester')).toBeVisible();
+    await expect(dialog.getByLabel('Grading Scale')).toBeVisible();
+
+    // 2. Switch to Professional Certification track
+    await dialog.getByLabel('Learning focus track').selectOption('professional');
+
+    // Semesters and GPA target should be hidden
+    await expect(dialog.getByLabel('Total Semesters')).not.toBeVisible();
+    await expect(dialog.getByLabel('Target GPA')).not.toBeVisible();
+
+    // Program name and institution remain visible with track-specific accessible inputs
+    await dialog.locator('#academic-degree-input').fill('AWS Solutions Architect Professional');
+    await dialog.locator('#academic-institution-input').fill('Amazon Web Services');
+    await dialog.getByRole('button', { name: 'Complete Setup' }).click();
+
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AWS Solutions Architect Professional' })).toBeVisible();
+    await expect(page.getByText('Amazon Web Services')).toBeVisible();
+
+    // Reload page to verify persistence without schema rejection
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'AWS Solutions Architect Professional' })).toBeVisible();
+  });
+
+  test('Gate 5.2.1 — preserve academic profile metadata across track switching without synthetic data overwrite', async ({ page }) => {
+    await page.goto('/learn');
+
+    // 1. Create a University profile with genuine academic metadata
+    await page.getByRole('button', { name: 'Set Up Academic Profile' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set Up Academic Profile' });
+    await expect(dialog).toBeVisible();
+
+    await dialog.locator('#academic-degree-input').fill('B.S. Computer Science');
+    await dialog.locator('#academic-institution-input').fill('Stanford University');
+    await dialog.getByLabel('Total Semesters').fill('8');
+    await dialog.getByLabel('Current Semester').fill('4');
+    await dialog.getByLabel('Grading Scale').selectOption('gpa_4');
+    await dialog.getByLabel('Target GPA').fill('3.8');
+    await dialog.getByRole('button', { name: 'Complete Setup' }).click();
+
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'B.S. Computer Science' })).toBeVisible();
+    await expect(page.getByText('Stanford University')).toBeVisible();
+    await expect(page.getByText('Semester 4 of 8')).toBeVisible();
+    await expect(page.getByText('4.0 Scale', { exact: true })).toBeVisible();
+    await expect(page.getByText('Target: 3.8 / 4.0 GPA')).toBeVisible();
+
+    // 2. Change to Professional track
+    await page.getByRole('button', { name: /Edit academic profile|Edit Profile/i }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit Academic Profile' });
+    await expect(editDialog).toBeVisible();
+
+    await editDialog.getByLabel('Learning focus track').selectOption('professional');
+    // Verify academic metadata fields are hidden in professional track
+    await expect(editDialog.getByLabel('Total Semesters')).not.toBeVisible();
+    await expect(editDialog.getByLabel('Target GPA')).not.toBeVisible();
+
+    await editDialog.locator('#academic-degree-input').fill('AWS Solutions Architect Professional');
+    await editDialog.locator('#academic-institution-input').fill('Amazon Web Services');
+    await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+
+    await expect(editDialog).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AWS Solutions Architect Professional' })).toBeVisible();
+    await expect(page.getByText('Amazon Web Services')).toBeVisible();
+    await expect(page.getByText('Professional Track')).toBeVisible();
+
+    // Verify non-student track suppresses misleading academic indicators and progress bar
+    await expect(page.getByText('Letter Grading')).not.toBeVisible();
+    await expect(page.getByText('Letter Grade')).not.toBeVisible();
+    await expect(page.locator('.learn-sem-progress-bar')).not.toBeVisible();
+
+    // 3. Return to University (student) track and verify original academic metadata is preserved
+    await page.getByRole('button', { name: /Edit academic profile|Edit Profile/i }).click();
+    await expect(editDialog).toBeVisible();
+
+    await editDialog.getByLabel('Learning focus track').selectOption('student');
+    // Verify original student metadata is faithfully restored
+    await expect(editDialog.locator('#academic-degree-input')).toHaveValue('B.S. Computer Science');
+    await expect(editDialog.locator('#academic-institution-input')).toHaveValue('Stanford University');
+    await expect(editDialog.getByLabel('Total Semesters')).toHaveValue('8');
+    await expect(editDialog.getByLabel('Current Semester')).toHaveValue('4');
+    await expect(editDialog.getByLabel('Grading Scale')).toHaveValue('gpa_4');
+    await expect(editDialog.getByLabel('Target GPA')).toHaveValue('3.8');
+
+    await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(editDialog).not.toBeVisible();
+
+    // Verify University view displays the restored original academic indicators
+    await expect(page.getByRole('heading', { name: 'B.S. Computer Science' })).toBeVisible();
+    await expect(page.getByText('Stanford University')).toBeVisible();
+    await expect(page.getByText('Semester 4 of 8')).toBeVisible();
+    await expect(page.getByText('Target: 3.8 / 4.0 GPA')).toBeVisible();
+    await expect(page.locator('.learn-sem-progress-bar')).toBeVisible();
+  });
+
+  test('Gate 5.2.1 — create new professional profile directly without prior academic metadata', async ({ page }) => {
+    // Clear storage to ensure clean state
+    await page.goto('/learn');
+    await page.evaluate(() => {
+      window.localStorage.clear();
+      return new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase('adaptive-life');
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+      });
+    });
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Welcome to Learn & Academics' })).toBeVisible();
+
+    // Setup new profile directly in Professional track
+    await page.getByRole('button', { name: 'Set Up Academic Profile' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set Up Academic Profile' });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByLabel('Learning focus track').selectOption('professional');
+    await dialog.locator('#academic-degree-input').fill('PMP Project Management');
+    await dialog.locator('#academic-institution-input').fill('Project Management Institute');
+    await dialog.getByRole('button', { name: 'Complete Setup' }).click();
+
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'PMP Project Management' })).toBeVisible();
+    await expect(page.getByText('Project Management Institute')).toBeVisible();
+    await expect(page.getByText('Professional Track')).toBeVisible();
+
+    // Ensure zero misleading synthetic metrics
+    await expect(page.getByText('Letter Grading')).not.toBeVisible();
+    await expect(page.getByText('Letter Grade')).not.toBeVisible();
+    await expect(page.locator('.learn-sem-progress-bar')).not.toBeVisible();
+  });
 });

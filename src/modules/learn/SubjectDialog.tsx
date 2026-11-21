@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Modal } from '../../components/dialogs/Modal';
 import {
   SubjectStatusSchema,
@@ -126,73 +127,6 @@ export function SubjectDialog({
           />
         </div>
 
-        <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div className="form-group">
-            <label htmlFor="subject-code-input">
-              <b>Course Code</b>
-            </label>
-            <input
-              id="subject-code-input"
-              type="text"
-              className="input"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="e.g. CS451"
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="subject-credits-input">
-              <b>Credits</b>
-            </label>
-            <input
-              id="subject-credits-input"
-              type="number"
-              min={0}
-              max={60}
-              className="input"
-              value={credits}
-              onChange={(e) => setCredits(Math.max(0, parseInt(e.target.value, 10) || 0))}
-              required
-            />
-          </div>
-        </div>
-
-        <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div className="form-group">
-            <label htmlFor="subject-semester-input">
-              <b>Semester</b>
-            </label>
-            <input
-              id="subject-semester-input"
-              type="number"
-              min={1}
-              max={20}
-              className="input"
-              value={semester}
-              onChange={(e) => setSemester(Math.max(1, parseInt(e.target.value, 10) || 1))}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="subject-status-select">
-              <b>Status</b>
-            </label>
-            <select
-              id="subject-status-select"
-              className="input select"
-              value={status}
-              onChange={(e) => setStatus(SubjectStatusSchema.parse(e.target.value))}
-            >
-              <option value="active">Active</option>
-              <option value="completed">Completed</option>
-              <option value="dropped">Dropped</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
-        </div>
-
         <div className="form-group">
           <label>
             <b>Color Tag</b>
@@ -219,6 +153,79 @@ export function SubjectDialog({
             ))}
           </div>
         </div>
+
+        <details className="alp-form-collapsible" open>
+          <summary className="alp-form-collapsible-summary">
+            <span>Additional Details (Code, Credits, Semester)</span>
+            <ChevronDown size={14} />
+          </summary>
+          <div className="alp-form-collapsible-content">
+            <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label htmlFor="subject-code-input">
+                  <b>Course Code</b>
+                </label>
+                <input
+                  id="subject-code-input"
+                  type="text"
+                  className="input"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. CS451"
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="subject-credits-input">
+                  <b>Credits</b>
+                </label>
+                <input
+                  id="subject-credits-input"
+                  type="number"
+                  min={0}
+                  max={60}
+                  className="input"
+                  value={credits}
+                  onChange={(e) => setCredits(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                />
+              </div>
+            </div>
+
+            <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label htmlFor="subject-semester-input">
+                  <b>Semester</b>
+                </label>
+                <input
+                  id="subject-semester-input"
+                  type="number"
+                  min={1}
+                  max={20}
+                  className="input"
+                  value={semester}
+                  onChange={(e) => setSemester(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="subject-status-select">
+                  <b>Status</b>
+                </label>
+                <select
+                  id="subject-status-select"
+                  className="input select"
+                  value={status}
+                  onChange={(e) => setStatus(SubjectStatusSchema.parse(e.target.value))}
+                >
+                  <option value="active">Active</option>
+                  <option value="completed">Completed</option>
+                  <option value="dropped">Dropped</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="button secondary" onClick={onClose} disabled={submitting}>

@@ -1019,7 +1019,7 @@ describe('Database Migration — Populated v8 to v9', () => {
     // 2. Open with modern AppDB (v9)
     const modernDb = new AppDB(dbName);
     await modernDb.open();
-    expect(modernDb.verno).toBe(9);
+    expect(modernDb.verno).toBe(11);
 
     // Verify all 12 existing tables retain their data exactly
     expect(await modernDb.projects.count()).toBe(1);
@@ -1038,6 +1038,7 @@ describe('Database Migration — Populated v8 to v9', () => {
     // In-place initialization of topicId
     const migratedSession = await modernDb.focusSessions.get('f1');
     expect(migratedSession?.topicId).toBeNull();
+    expect(migratedSession?.studyBlockId).toBeNull();
     const migratedNote = await modernDb.notes.get('n1');
     expect(migratedNote?.topicId).toBeNull();
 
@@ -1089,7 +1090,7 @@ describe('Backup Format v9 — Export, Import, Cascading & Rollback Policy', () 
     const backup = await sourceRepos.backup.exportData();
     expect(BackupFileSchema.parse(backup).version).toBe(BACKUP_VERSION);
     expect(backup.version).toBe(BACKUP_VERSION);
-    expect(backup.version).toBe(9);
+    expect(backup.version).toBe(11);
     expect(backup.data.academicProfiles).toHaveLength(1);
     expect(backup.data.subjects).toHaveLength(1);
     expect(backup.data.syllabusUnits).toHaveLength(1);
@@ -1129,7 +1130,7 @@ describe('Backup Format v9 — Export, Import, Cascading & Rollback Policy', () 
   it('rejects unsupported future backup versions', async () => {
     const futureBackup = {
       format: 'adaptive-life-platform-backup',
-      version: 10,
+      version: 11,
       exportedAt: new Date().toISOString(),
       data: {},
     };

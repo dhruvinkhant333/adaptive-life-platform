@@ -400,7 +400,7 @@ describe('backup v6 habit and routine data', () => {
     const routine = await source.routines.create({ name: 'Study block', description: 'Before class', orderingMode: 'ordered' });
     const item = await source.routines.addHabit(routine.id, habit.id);
     const exported = await source.backup.exportData();
-    expect(exported.version).toBe(9);
+    expect(exported.version).toBe(11);
 
     const target = fresh();
     const report = await target.backup.importData(exported);

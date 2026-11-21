@@ -29,6 +29,9 @@ export const TaskSchema = TaskV1Schema.extend({
   startDate: DateKeySchema.nullable().default(null),
   description: z.string().trim().max(5000).default(''),
   tags: TaskTagsSchema.default([]),
+  subjectId: z.string().trim().min(1).nullable().default(null),
+  topicId: z.string().trim().min(1).nullable().default(null),
+  assessmentId: z.string().trim().min(1).nullable().default(null),
 });
 export const TaskInputSchema = z.object({
   title: TaskSchema.shape.title,
@@ -41,6 +44,9 @@ export const TaskInputSchema = z.object({
   description: TaskSchema.shape.description,
   tags: TaskTagsSchema.default([]),
   subtasks: z.array(z.string().trim().min(1)).default([]),
+  subjectId: TaskSchema.shape.subjectId,
+  topicId: TaskSchema.shape.topicId,
+  assessmentId: TaskSchema.shape.assessmentId,
 });
 
 export const ProjectSchema = z.object({
@@ -310,6 +316,7 @@ export const FocusSessionSchema = z.object({
   linkedTaskId: z.string().nullable().default(null),
   subjectId: z.string().nullable().default(null),
   topicId: z.string().trim().min(1).nullable().default(null),
+  studyBlockId: z.string().trim().min(1).nullable().default(null),
 });
 
 export const ThemeSchema = z.enum(['dark', 'light', 'system']);
@@ -539,3 +546,5 @@ export const NoteUpdateInputSchema = z.object({
 export type NoteUpdateInput = z.input<typeof NoteUpdateInputSchema>;
 
 export * from './academic';
+export * from './academicAssessments';
+export * from './studyPlanBlocks';

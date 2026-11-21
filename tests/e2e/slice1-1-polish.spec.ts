@@ -55,7 +55,14 @@ test('calendar toolbar is consolidated and selected day details update on date c
   await expect(toolbar).toBeVisible();
   await expect(toolbar.getByRole('button', { name: 'Month' })).toBeVisible();
   await expect(toolbar.getByRole('button', { name: 'Agenda' })).toBeVisible();
-  await expect(toolbar.getByRole('checkbox', { name: 'Tasks' })).toBeVisible();
+  const mobileFilterBtn = toolbar.getByRole('button', { name: /Filters/ });
+  if (await mobileFilterBtn.isVisible()) {
+    await mobileFilterBtn.click();
+    await expect(toolbar.getByRole('checkbox', { name: 'Tasks' })).toBeVisible();
+    await mobileFilterBtn.click();
+  } else {
+    await expect(toolbar.getByRole('checkbox', { name: 'Tasks' })).toBeVisible();
+  }
 
   const selectedDetails = page.locator('.calendar-selected-day');
   await expect(selectedDetails).toBeVisible();

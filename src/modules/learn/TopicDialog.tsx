@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Modal } from '../../components/dialogs/Modal';
 import {
   TopicDifficultySchema,
@@ -108,52 +109,59 @@ export function TopicDialog({
           />
         </div>
 
-        <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div className="form-group">
-            <label htmlFor="topic-difficulty-select">
-              <b>Difficulty</b>
-            </label>
-            <select
-              id="topic-difficulty-select"
-              className="input select"
-              value={difficulty}
-              onChange={(e) => setDifficulty(TopicDifficultySchema.parse(e.target.value))}
-            >
-              <option value="easy">Easy (Introductory)</option>
-              <option value="medium">Medium (Standard)</option>
-              <option value="hard">Hard (Advanced / Complex)</option>
-            </select>
-          </div>
+        <details className="alp-form-collapsible" open>
+          <summary className="alp-form-collapsible-summary">
+            <span>Additional Details (Difficulty, Estimated Time, Target Date)</span>
+            <ChevronDown size={14} />
+          </summary>
+          <div className="alp-form-collapsible-content">
+            <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label htmlFor="topic-difficulty-select">
+                  <b>Difficulty</b>
+                </label>
+                <select
+                  id="topic-difficulty-select"
+                  className="input select"
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(TopicDifficultySchema.parse(e.target.value))}
+                >
+                  <option value="easy">Easy (Introductory)</option>
+                  <option value="medium">Medium (Standard)</option>
+                  <option value="hard">Hard (Advanced / Complex)</option>
+                </select>
+              </div>
 
-          <div className="form-group">
-            <label htmlFor="topic-minutes-input">
-              <b>Est. Study Time (Mins)</b>
-            </label>
-            <input
-              id="topic-minutes-input"
-              type="number"
-              min={0}
-              max={1440}
-              className="input"
-              value={estimatedMinutes}
-              onChange={(e) => setEstimatedMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
-              required
-            />
-          </div>
-        </div>
+              <div className="form-group">
+                <label htmlFor="topic-minutes-input">
+                  <b>Est. Study Time (Mins)</b>
+                </label>
+                <input
+                  id="topic-minutes-input"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  className="input"
+                  value={estimatedMinutes}
+                  onChange={(e) => setEstimatedMinutes(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                />
+              </div>
+            </div>
 
-        <div className="form-group">
-          <label htmlFor="topic-target-date-input">
-            <b>Target Completion Date</b>
-          </label>
-          <input
-            id="topic-target-date-input"
-            type="date"
-            className="input"
-            value={targetCompletionDate}
-            onChange={(e) => setTargetCompletionDate(e.target.value)}
-          />
-        </div>
+            <div className="form-group">
+              <label htmlFor="topic-target-date-input">
+                <b>Target Completion Date</b>
+              </label>
+              <input
+                id="topic-target-date-input"
+                type="date"
+                className="input"
+                value={targetCompletionDate}
+                onChange={(e) => setTargetCompletionDate(e.target.value)}
+              />
+            </div>
+          </div>
+        </details>
 
         <div className="modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="button secondary" onClick={onClose} disabled={submitting}>
