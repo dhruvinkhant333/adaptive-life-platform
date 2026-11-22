@@ -27,6 +27,13 @@ export const StudyPlanBlockSchedulingModeSchema = z.enum([
 ]);
 export type StudyPlanBlockSchedulingMode = z.infer<typeof StudyPlanBlockSchedulingModeSchema>;
 
+export const StudyPlanBlockCompletionSourceSchema = z.enum([
+  'manual', // Explicit user completion (dialog or check-off)
+  'focus',  // Derived automated completion via focus sessions meeting threshold
+  'legacy', // Historical completion from pre-Slice 3.5 without recorded provenance
+]);
+export type StudyPlanBlockCompletionSource = z.infer<typeof StudyPlanBlockCompletionSourceSchema>;
+
 export function parseTimeToMinutes(time: string): number {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
@@ -80,6 +87,7 @@ const BaseStudyPlanBlockSchema = z.object({
   timeZone: z.string().min(1).nullable().default(null),
   notes: z.string().trim().max(1000).default(''),
   completedAt: z.number().int().nullable().default(null),
+  completionSource: StudyPlanBlockCompletionSourceSchema.nullable().optional().default(null),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 });
@@ -93,10 +101,21 @@ export const StudyPlanBlockSchema = BaseStudyPlanBlockSchema.transform((b) => {
   if (!mode) {
     mode = (b.startTime !== null && b.endTime !== null) ? 'timed' : 'date_only';
   }
-  return {
+  let completionSource = b.completionSource ?? null;
+  if (b.status !== 'completed') {
+    completionSource = null;
+  } else if (completionSource === null) {
+    completionSource = 'legacy';
+  }
+  const result: Omit<typeof b, 'schedulingMode' | 'completionSource'> & {
+    schedulingMode: StudyPlanBlockSchedulingMode;
+    completionSource?: StudyPlanBlockCompletionSource | null;
+  } = {
     ...b,
     schedulingMode: mode,
+    completionSource,
   };
+  return result;
 }).superRefine((b, ctx) => {
   if (b.schedulingMode === 'timed') {
     if (!b.startTime || !b.endTime) {
@@ -179,6 +198,7 @@ export const StudyPlanBlockInputSchema = z.object({
   timeZone: z.string().min(1).nullable().optional().default(null),
   notes: BaseStudyPlanBlockSchema.shape.notes.default(''),
   completedAt: BaseStudyPlanBlockSchema.shape.completedAt.default(null),
+  completionSource: StudyPlanBlockCompletionSourceSchema.nullable().optional().default(null),
 }).transform((input) => {
   let mode = input.schedulingMode;
   if (!mode) {
@@ -188,10 +208,17 @@ export const StudyPlanBlockInputSchema = z.object({
   if (mode === 'timed' && input.startTime && input.endTime && duration === undefined) {
     duration = calculateIntervalMinutes(input.startTime, input.endTime);
   }
+  let completionSource = input.completionSource ?? null;
+  if (input.status !== 'completed') {
+    completionSource = null;
+  } else if (completionSource === null) {
+    completionSource = 'manual';
+  }
   return {
     ...input,
     schedulingMode: mode,
     plannedDurationMinutes: duration ?? 45,
+    completionSource,
   };
 }).superRefine((b, ctx) => {
   if (b.schedulingMode === 'timed') {
@@ -256,19 +283,20 @@ export const StudyPlanBlockInputSchema = z.object({
 export type StudyPlanBlockInput = z.input<typeof StudyPlanBlockInputSchema>;
 
 export const StudyPlanBlockUpdateSchema = z.object({
-  topicId: BaseStudyPlanBlockSchema.shape.topicId.optional(),
-  assessmentId: BaseStudyPlanBlockSchema.shape.assessmentId.optional(),
-  title: BaseStudyPlanBlockSchema.shape.title.optional(),
+  topicId: z.string().trim().min(1).nullable().optional(),
+  assessmentId: z.string().trim().min(1).nullable().optional(),
+  title: z.string().trim().min(1, 'Title is required').max(200).optional(),
   date: DateKeySchema.optional(),
-  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
-  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
-  plannedDurationMinutes: z.number().int().min(5).max(480).optional(),
-  actualMinutes: BaseStudyPlanBlockSchema.shape.actualMinutes.optional(),
+  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Start time must be 24-hour HH:mm').nullable().optional(),
+  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'End time must be 24-hour HH:mm').nullable().optional(),
+  plannedDurationMinutes: z.number().int().min(5, 'Minimum planned duration is 5 minutes').max(480, 'Maximum planned duration is 480 minutes (8 hours)').optional(),
+  actualMinutes: z.number().int().min(0, 'Actual minutes cannot be negative').optional(),
   blockType: StudyPlanBlockTypeSchema.optional(),
   status: StudyPlanBlockStatusSchema.optional(),
   schedulingMode: StudyPlanBlockSchedulingModeSchema.optional(),
   timeZone: z.string().min(1).nullable().optional(),
-  notes: BaseStudyPlanBlockSchema.shape.notes.optional(),
-  completedAt: BaseStudyPlanBlockSchema.shape.completedAt.optional(),
+  notes: z.string().trim().max(1000).optional(),
+  completedAt: z.number().int().nullable().optional(),
+  completionSource: StudyPlanBlockCompletionSourceSchema.nullable().optional(),
 }).refine((patch) => Object.keys(patch).length > 0, 'At least one field is required to update');
 export type StudyPlanBlockUpdate = z.infer<typeof StudyPlanBlockUpdateSchema>;

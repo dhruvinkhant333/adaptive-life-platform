@@ -544,14 +544,14 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
 
     // Recalculate actuals
     const updatedBlock = await repos.academic.recalculateStudyBlockActuals(block.id);
-    expect(updatedBlock.actualMinutes).toBe(55); // 25 + 30 = 55 minutes
+    expect(updatedBlock?.actualMinutes).toBe(55); // 25 + 30 = 55 minutes
 
     const refreshedBlock = await repos.academic.getStudyBlock(block.id);
     expect(refreshedBlock?.actualMinutes).toBe(55);
 
     // Idempotency: multiple recalculations yield identical result without drift
     const retryBlock = await repos.academic.recalculateStudyBlockActuals(block.id);
-    expect(retryBlock.actualMinutes).toBe(55);
+    expect(retryBlock?.actualMinutes).toBe(55);
   });
 
   describe('Focus Duration Calculation & Reconciliation Regression Tests (Slice 3.1.1 - Finding F-01)', () => {
@@ -584,7 +584,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(25);
+      expect(recalculated?.actualMinutes).toBe(25);
     });
 
     it('records 25 minutes for a 25-minute active session with 5 minutes paused', async () => {
@@ -617,7 +617,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(25); // Canonical active work duration
+      expect(recalculated?.actualMinutes).toBe(25); // Canonical active work duration
     });
 
     it('records 25 minutes for a 25-minute active session with multiple pauses', async () => {
@@ -651,7 +651,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(25);
+      expect(recalculated?.actualMinutes).toBe(25);
     });
 
     it('contributes zero for a zero-duration session', async () => {
@@ -683,7 +683,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(0);
+      expect(recalculated?.actualMinutes).toBe(0);
     });
 
     it('aggregates multiple completed sessions correctly and ignores non-completed sessions', async () => {
@@ -725,8 +725,8 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(75); // 25 + 50 = 75
-      expect(recalculated.status).toBe('partially_completed'); // 75 < 80 (80% of 100 min)
+      expect(recalculated?.actualMinutes).toBe(75); // 25 + 50 = 75
+      expect(recalculated?.status).toBe('partially_completed'); // 75 < 80 (80% of 100 min)
     });
 
     it('aggregates total duration in milliseconds before rounding once to minutes (sub-minute precision)', async () => {
@@ -757,7 +757,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       });
 
       const recalculated = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated.actualMinutes).toBe(1);
+      expect(recalculated?.actualMinutes).toBe(1);
 
       // Add a third 45-second session: 80,000 + 45,000 = 125,000 ms (2.083 min) => Math.round(125,000 / 60,000) = 2 minutes
       await repos.focus.save({
@@ -766,7 +766,7 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
         confirmedFocus: true, linkedTaskId: null, subjectId: subject.id, topicId: null, studyBlockId: block.id,
       });
       const recalculated2 = await repos.academic.recalculateStudyBlockActuals(block.id);
-      expect(recalculated2.actualMinutes).toBe(2);
+      expect(recalculated2?.actualMinutes).toBe(2);
     });
 
     it('recalculation is strictly idempotent across multiple runs', async () => {
@@ -792,11 +792,11 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       const r2 = await repos.academic.recalculateStudyBlockActuals(block.id);
       const r3 = await repos.academic.recalculateStudyBlockActuals(block.id);
 
-      expect(r1.actualMinutes).toBe(45);
-      expect(r2.actualMinutes).toBe(45);
-      expect(r3.actualMinutes).toBe(45);
-      expect(r1.status).toBe('completed'); // 45 >= 36 (80% of 45)
-      expect(r2.status).toBe('completed');
+      expect(r1?.actualMinutes).toBe(45);
+      expect(r2?.actualMinutes).toBe(45);
+      expect(r3?.actualMinutes).toBe(45);
+      expect(r1?.status).toBe('completed'); // 45 >= 36 (80% of 45)
+      expect(r2?.status).toBe('completed');
     });
 
     it('handles reassigned and deleted sessions correctly', async () => {
@@ -823,8 +823,8 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       await repos.focus.save(session);
 
       // Initial calculation: blockA has 30m, blockB has 0m
-      expect((await repos.academic.recalculateStudyBlockActuals(blockA.id)).actualMinutes).toBe(30);
-      expect((await repos.academic.recalculateStudyBlockActuals(blockB.id)).actualMinutes).toBe(0);
+      expect((await repos.academic.recalculateStudyBlockActuals(blockA.id))?.actualMinutes).toBe(30);
+      expect((await repos.academic.recalculateStudyBlockActuals(blockB.id))?.actualMinutes).toBe(0);
 
       // Reassign session to blockB
       await repos.focus.save({ ...session, studyBlockId: blockB.id });
@@ -832,15 +832,15 @@ describe('FocusSession Contribution & Recalculate Actuals Cache', () => {
       // Recalculate both blocks
       const afterReassignA = await repos.academic.recalculateStudyBlockActuals(blockA.id);
       const afterReassignB = await repos.academic.recalculateStudyBlockActuals(blockB.id);
-      expect(afterReassignA.actualMinutes).toBe(0);
-      expect(afterReassignB.actualMinutes).toBe(30);
+      expect(afterReassignA?.actualMinutes).toBe(0);
+      expect(afterReassignB?.actualMinutes).toBe(30);
 
       // Simulate session deletion in underlying store
       await db.focusSessions.delete(session.id);
 
       // Recalculate blockB
       const afterDeleteB = await repos.academic.recalculateStudyBlockActuals(blockB.id);
-      expect(afterDeleteB.actualMinutes).toBe(0);
+      expect(afterDeleteB?.actualMinutes).toBe(0);
     });
   });
 });

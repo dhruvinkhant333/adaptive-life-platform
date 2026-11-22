@@ -24,7 +24,22 @@ export function pause(s: FocusSession, now: number): FocusSession {
   return s.status === 'running' ? { ...s, status: 'paused', pausedAt: now } : s;
 }
 export function resume(s: FocusSession, now: number): FocusSession {
-  return s.status === 'paused' && s.pausedAt !== null ? { ...s, status: 'running', pausedAt: null, pausedTotalMs: s.pausedTotalMs + (now - s.pausedAt) } : s;
+  return s.status === 'paused' && s.pausedAt !== null ? { ...s, status: 'running', pausedAt: null, pausedTotalMs: s.pausedTotalMs + Math.max(0, now - s.pausedAt) } : s;
+}
+/** Finish an in-progress session early, capturing active elapsed time (>= 60s as completed, < 60s as abandoned). */
+export function finishEarly(s: FocusSession, now: number): FocusSession {
+  if (s.status !== 'running' && s.status !== 'paused') return s;
+  const elapsed = elapsedMs(s, now);
+  if (elapsed < 60_000) {
+    return { ...s, status: 'abandoned', pausedAt: null, completedAt: null };
+  }
+  return {
+    ...s,
+    durationMs: elapsed,
+    status: 'completed',
+    pausedAt: null,
+    completedAt: now,
+  };
 }
 /** Call after reload or on each tick: marks a running session completed once its time has passed. */
 export function settle(s: FocusSession, now: number): FocusSession {

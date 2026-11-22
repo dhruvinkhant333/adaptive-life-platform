@@ -178,7 +178,7 @@ export interface AcademicRepository {
   createStudyBlock(input: StudyPlanBlockInput): Promise<StudyPlanBlock>;
   updateStudyBlock(id: string, patch: StudyPlanBlockUpdate): Promise<StudyPlanBlock>;
   deleteStudyBlock(id: string): Promise<void>;
-  recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock>;
+  recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock | null>;
 }
 export interface Repositories {
   tasks: TaskRepository;

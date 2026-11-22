@@ -20,6 +20,7 @@ import {
   StudyPlanBlockSchema,
   StudyPlanBlockInputSchema,
   StudyPlanBlockUpdateSchema,
+  type StudyPlanBlockCompletionSource,
   DateKeySchema,
   parseTimeToMinutes,
   validateWallTimeInTimeZone,
@@ -1124,6 +1125,29 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
         ...existing,
         ...parsedPatch,
       };
+
+      // Handle status and completionSource synchronization
+      if (parsedPatch.status === 'completed') {
+        merged.completionSource = parsedPatch.completionSource ?? existing.completionSource ?? 'manual';
+        merged.completedAt = merged.completedAt ?? now;
+      } else if (parsedPatch.status !== undefined) {
+        merged.completionSource = null;
+        merged.completedAt = null;
+      }
+
+      // If plannedDurationMinutes was updated on a focus-completed block, re-evaluate against new threshold (Issue B)
+      if (
+        parsedPatch.plannedDurationMinutes !== undefined &&
+        merged.status === 'completed' &&
+        merged.completionSource === 'focus'
+      ) {
+        const threshold = Math.round(0.8 * merged.plannedDurationMinutes);
+        if (merged.actualMinutes < threshold) {
+          merged.status = merged.actualMinutes > 0 ? 'partially_completed' : 'scheduled';
+          merged.completedAt = null;
+          merged.completionSource = null;
+        }
+      }
       if (parsedPatch.schedulingMode === undefined) {
         if (merged.startTime && merged.endTime) {
           merged.schedulingMode = 'timed';
@@ -1173,43 +1197,90 @@ export function createAcademicRepository(db: AppDB): AcademicRepository {
       });
     },
 
-    async recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock> {
+    async recalculateStudyBlockActuals(studyBlockId: string): Promise<StudyPlanBlock | null> {
       return await db.transaction('rw', [db.studyPlanBlocks, db.focusSessions], async () => {
-        const block = await db.studyPlanBlocks.get(studyBlockId);
-        if (!block) {
-          throw new Error(`Study plan block not found: ${studyBlockId}`);
-        }
-        const sessions = await db.focusSessions.where('studyBlockId').equals(studyBlockId).toArray();
-        const completedSessions = sessions.filter((s) => s.status === 'completed');
-        const totalDurationMs = completedSessions.reduce(
-          (total, s) => total + s.durationMs,
-          0,
-        );
-        const totalActualMinutes = Math.round(totalDurationMs / 60_000);
-
-        let status = block.status;
-        let completedAt = block.completedAt;
-        const now = Date.now();
-        if (totalActualMinutes >= Math.round(0.8 * block.plannedDurationMinutes)) {
-          status = 'completed';
-          completedAt = completedAt ?? now;
-        } else if (totalActualMinutes > 0) {
-          status = 'partially_completed';
-        } else if (status === 'completed' || status === 'partially_completed') {
-          status = 'scheduled';
-          completedAt = null;
-        }
-
-        const candidate = StudyPlanBlockSchema.parse({
-          ...block,
-          actualMinutes: totalActualMinutes,
-          status,
-          completedAt,
-          updatedAt: Math.max(now, block.createdAt),
-        });
-        await db.studyPlanBlocks.put(candidate);
-        return candidate;
+        return await recalculateStudyBlockActualsInternal(db, studyBlockId);
       });
     },
   };
+}
+
+/**
+ * Internal helper for study block recalculation. Accepts an active transaction context
+ * to prevent Dexie nested transaction lock escalations.
+ */
+export async function recalculateStudyBlockActualsInternal(
+  db: AppDB,
+  studyBlockId: string,
+  now = Date.now(),
+): Promise<StudyPlanBlock | null> {
+  const block = await db.studyPlanBlocks.get(studyBlockId);
+  if (!block) {
+    // FM-01 / FM-07: Gracefully unlink orphaned sessions without throwing
+    const linked = await db.focusSessions.where('studyBlockId').equals(studyBlockId).toArray();
+    if (linked.length > 0) {
+      await db.focusSessions.bulkPut(linked.map((s) => ({ ...s, studyBlockId: null })));
+    }
+    return null;
+  }
+
+  const sessions = await db.focusSessions.where('studyBlockId').equals(studyBlockId).toArray();
+  const completedSessions = sessions.filter((s) => s.status === 'completed');
+  const totalDurationMs = completedSessions.reduce(
+    (total, s) => total + s.durationMs,
+    0,
+  );
+  const totalActualMinutes = Math.round(totalDurationMs / 60_000);
+
+  // Invariant: Preserve cancelled state
+  if (block.status === 'cancelled') {
+    const candidate = StudyPlanBlockSchema.parse({
+      ...block,
+      actualMinutes: totalActualMinutes,
+      updatedAt: Math.max(now, block.createdAt),
+    });
+    await db.studyPlanBlocks.put(candidate);
+    return candidate;
+  }
+
+  const completionThreshold = Math.round(0.8 * block.plannedDurationMinutes);
+  let status = block.status;
+  let completedAt = block.completedAt;
+
+  // Resolve provenance: explicit field or self-healing inference
+  let completionSource: StudyPlanBlockCompletionSource | null =
+    block.completionSource ??
+    (block.status === 'completed' ? 'legacy' : null);
+
+  if (completionSource === 'manual' || completionSource === 'legacy') {
+    // Both manual and legacy completions are permanently protected against session demotions
+    status = 'completed';
+    completedAt = completedAt ?? now;
+  } else if (totalActualMinutes >= completionThreshold) {
+    // Auto completion threshold met via focus sessions
+    status = 'completed';
+    completedAt = completedAt ?? now;
+    completionSource = 'focus';
+  } else if (totalActualMinutes > 0) {
+    // Focus sessions under threshold (or sessions removed / planned duration expanded - Issue B)
+    status = 'partially_completed';
+    completedAt = null;
+    completionSource = null;
+  } else {
+    // Zero focus minutes and not manually completed
+    status = 'scheduled';
+    completedAt = null;
+    completionSource = null;
+  }
+
+  const candidate = StudyPlanBlockSchema.parse({
+    ...block,
+    actualMinutes: totalActualMinutes,
+    status,
+    completedAt,
+    completionSource,
+    updatedAt: Math.max(now, block.createdAt),
+  });
+  await db.studyPlanBlocks.put(candidate);
+  return candidate;
 }
