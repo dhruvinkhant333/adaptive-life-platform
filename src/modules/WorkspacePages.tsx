@@ -393,6 +393,7 @@ export function FocusPage({ data }: { data: AppData }) {
       {active?.linkedTaskId && <p className="focus-linked-task">Working on: {data.tasks.find((task) => task.id === active.linkedTaskId)?.title ?? 'Linked task not found'}</p>}
       <div className="focus-actions">{!active ? <button className="button primary" onClick={() => run(() => data.startFocus(duration, linkedTaskId || null))}><Clock3 size={17} /> Start focus</button> : <>
         <button className="button primary" onClick={() => run(active.status === 'paused' ? data.resumeFocus : data.pauseFocus)}>{active.status === 'paused' ? 'Resume' : 'Pause'}</button>
+        <button className="button secondary" onClick={() => run(data.finishFocusEarly)}>Finish early</button>
         <button className="button secondary" onClick={() => run(data.resetFocus)}>End session</button>
       </>}</div>
       <p className="disclaimer focus-disclaimer">Time is calculated from saved timestamps and pause state. Elapsed time does not guarantee actual focus; no activity is monitored.</p>

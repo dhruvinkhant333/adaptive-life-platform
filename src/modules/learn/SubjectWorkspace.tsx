@@ -193,7 +193,7 @@ export function SubjectWorkspace({
 
   const totalStudyMinutes = Math.round(
     subjectFocusSessions.reduce(
-      (acc, s) => acc + (s.durationMs - s.pausedTotalMs) / 60000,
+      (acc, s) => acc + s.durationMs / 60000,
       0,
     ),
   );
@@ -826,6 +826,7 @@ export function SubjectWorkspace({
                   <option value="scheduled">Scheduled</option>
                   <option value="in_progress">In Progress</option>
                   <option value="completed">Completed</option>
+                  <option value="partially_completed">Partially Completed</option>
                   <option value="cancelled">Cancelled</option>
                 </select>
               </div>

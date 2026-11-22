@@ -18,7 +18,7 @@ import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, l
 import { personalEventOccursWithin } from '../../utils/personalEvents';
 import { deriveCanonicalLayout } from '../../utils/layoutEngine';
 import type { Repositories } from './types';
-import { createAcademicRepository } from './academicDexie';
+import { createAcademicRepository, recalculateStudyBlockActualsInternal } from './academicDexie';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   id: 'prefs', theme: 'light', accent: '#168C78', density: 'comfortable', fontScale: 1,
@@ -243,9 +243,13 @@ export function createRepositories(db: AppDB): Repositories {
       }
     }
     const validTaskIds = new Set([...existing.tasks, ...rows.tasks.map((task) => task.id)]);
+    const validBlockIds = new Set([...existing.studyPlanBlocks, ...rows.studyPlanBlocks.map((b) => b.id)]);
     let activeFocusAlreadyExists = existingFocus.some((session) => session.status === 'running' || session.status === 'paused');
     importRows('focusSessions', (row) => {
       if (row.linkedTaskId !== null && !validTaskIds.has(row.linkedTaskId)) return false;
+      if (row.studyBlockId !== null && !validBlockIds.has(row.studyBlockId)) {
+        row.studyBlockId = null;
+      }
       if (row.status === 'running' || row.status === 'paused') {
         if (activeFocusAlreadyExists) {
           skippedConflicts.focusSessions++;
@@ -681,7 +685,33 @@ export function createRepositories(db: AppDB): Repositories {
       }),
     },
     focus: {
-      save: async (s) => { await db.focusSessions.put(FocusSessionSchema.parse(s)); },
+      save: async (s) => {
+        const parsed = FocusSessionSchema.parse(s);
+        await db.transaction('rw', [db.focusSessions, db.studyPlanBlocks], async () => {
+          const existing = await db.focusSessions.get(parsed.id);
+          await db.focusSessions.put(parsed);
+
+          // 1. Detect block reassignment: recalculate old block if studyBlockId changed
+          if (existing?.studyBlockId && existing.studyBlockId !== parsed.studyBlockId) {
+            await recalculateStudyBlockActualsInternal(db, existing.studyBlockId);
+          }
+
+          // 2. Handle current block
+          if (parsed.studyBlockId) {
+            if (parsed.status === 'running') {
+              const block = await db.studyPlanBlocks.get(parsed.studyBlockId);
+              if (block && (block.status === 'scheduled' || block.status === 'partially_completed')) {
+                await db.studyPlanBlocks.update(block.id, {
+                  status: 'in_progress',
+                  updatedAt: Date.now(),
+                });
+              }
+            } else {
+              await recalculateStudyBlockActualsInternal(db, parsed.studyBlockId);
+            }
+          }
+        });
+      },
       getActive: async () => {
         const rows = await db.focusSessions.where('status').anyOf('running', 'paused').toArray();
         const latest = rows.sort((a, b) => b.startedAt - a.startedAt)[0];

@@ -11,7 +11,7 @@ import { repos, useTaskStore } from './providers/services';
 import { AppShell } from './layouts/AppShell';
 import type { AppData } from './types';
 import { toDateKey, weekStartKey } from '../utils/dates';
-import { createSession, pause, resume, settle } from '../utils/timer';
+import { createSession, finishEarly, pause, resume, settle } from '../utils/timer';
 import { readableOn } from '../utils/contrast';
 import { deriveCanonicalLayout } from '../utils/layoutEngine';
 import { getCalendarRange as readCalendarRange } from '../features/calendar';
@@ -248,6 +248,13 @@ export function App() {
     await repos.focus.save(next);
     setActiveFocus(null);
   };
+  const finishFocusEarly: AppData['finishFocusEarly'] = async () => {
+    if (!activeFocus) return;
+    const next = finishEarly(activeFocus, Date.now());
+    await repos.focus.save(next);
+    setActiveFocus(null);
+    await refreshFocus();
+  };
   const createNote: AppData['createNote'] = async (input) => {
     const created = await repos.notes.create(input);
     await refreshNotes();
@@ -298,7 +305,7 @@ export function App() {
     archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, createNote, updateNote, deleteNote, addChecklistItem, updateChecklistItem,
     toggleChecklistItem, deleteChecklistItem, reorderChecklistItems, listOrphanedNotes, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
-    resetFocus, refreshFocus, showError, getCalendarRange,
+    resetFocus, finishFocusEarly, refreshFocus, showError, getCalendarRange,
   };
 
   if (loading) return <main className="loading-screen" aria-live="polite">Loading your local workspace…</main>;

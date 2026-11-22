@@ -215,6 +215,11 @@ export function StudyBlockDialog({
         timeZone: schedulingMode === 'timed' ? timeZone.trim() : null,
         plannedDurationMinutes: finalDuration,
         status,
+        completionSource: status === 'completed'
+          ? (studyBlock?.status === 'completed' && (studyBlock?.completionSource === 'focus' || studyBlock?.completionSource === 'legacy')
+              ? studyBlock.completionSource
+              : 'manual')
+          : null,
         notes: notes.trim(),
       });
       onClose();
