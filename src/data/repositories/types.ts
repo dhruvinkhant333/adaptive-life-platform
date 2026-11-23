@@ -17,6 +17,7 @@ import type { BackupFile, ImportReport } from '../schemas/backup';
 export interface TaskDeletionSnapshot {
   task: Task;
   linkedFocusSessions: FocusSession[];
+  linkedNotes: Array<{ note: NoteRecord; detachedUpdatedAt: number }>;
   todayFocus: Preferences['todayFocus'];
 }
 
