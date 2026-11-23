@@ -4,7 +4,7 @@ import {
   ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Play, Plus, RotateCcw, Sparkles, Target, X,
   FileText,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTaskStore } from '../../app/providers/services';
 import type { AppData } from '../../app/types';
 import { TaskInputSchema, type Task, type WidgetConfig } from '../../data/schemas';
@@ -51,6 +51,25 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [savingLayout, setSavingLayout] = useState(false);
   const [layoutName, setLayoutName] = useState('');
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const noteId = searchParams.get('noteId');
+    if (!noteId) return;
+
+    requestAnimationFrame(() => {
+      const targetElement = document.getElementById(`note-${noteId}`);
+      if (targetElement) {
+        targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        setIsLibraryOpen(true);
+      }
+    });
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('noteId');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const monthFirst = monthStart(monthCursor);
   const monthLast = monthEnd(monthCursor);
@@ -674,7 +693,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
         return (
           <article
             key={widget.id}
-            id={`widget-${widget.type}`}
+            id={typeof widget.options?.noteId === 'string' ? `note-${widget.options.noteId}` : `widget-${widget.type}`}
             className={`${cProps.className}${isResizing && resizingId === widget.id ? ' is-resizing' : ''}`}
             style={cProps.style}
           >

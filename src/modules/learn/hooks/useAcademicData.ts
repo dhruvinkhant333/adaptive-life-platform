@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { repos } from '../../../app/providers/services';
 import type {
   AcademicProfile,
@@ -9,13 +9,15 @@ import type {
   SubjectUpdate,
 } from '../../../data/schemas';
 
-export function useAcademicData() {
+export function useAcademicData(revision = 0) {
   const [profile, setProfile] = useState<AcademicProfile | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     try {
       setLoading(true);
       setError(null);
@@ -23,18 +25,22 @@ export function useAcademicData() {
         repos.academic.getProfile(),
         repos.academic.listSubjects(),
       ]);
+      if (seq !== fetchSeqRef.current) return;
       setProfile(fetchedProfile ?? null);
       setSubjects(fetchedSubjects);
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load academic data');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, revision]);
 
   const saveProfile = useCallback(
     async (input: AcademicProfileInput): Promise<AcademicProfile> => {

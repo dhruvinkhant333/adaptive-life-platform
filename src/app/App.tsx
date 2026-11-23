@@ -4,7 +4,7 @@ import { defaultWidgets } from '../data/presets';
 import { DEFAULT_PREFERENCES } from '../data/repositories/dexie';
 import {
   DateKeySchema, PreferencesSchema, type FocusSession, type Habit, type HabitSchedule, type Layout, type Preferences,
-  type Project, type WidgetConfig, type NoteRecord,
+  type Project, type WidgetConfig, type NoteRecord, type Subject, type SyllabusTopic,
 } from '../data/schemas';
 import { loadPresetLayout, resetPresetLayout, saveCustomLayout, savePresetLayout } from '../features/customization/layoutService';
 import { repos, useTaskStore } from './providers/services';
@@ -35,6 +35,9 @@ export function App() {
   const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
   const [completedFocus, setCompletedFocus] = useState<FocusSession[]>([]);
+  const [academicSubjects, setAcademicSubjects] = useState<Subject[]>([]);
+  const [academicTopics, setAcademicTopics] = useState<Array<SyllabusTopic & { subjectName?: string }>>([]);
+  const [academicRevision, setAcademicRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +48,22 @@ export function App() {
   }, []);
   const refreshProjects = useCallback(async () => { setProjects(await repos.projects.list()); }, []);
   const refreshNotes = useCallback(async () => { setNotes(await repos.notes.list()); }, []);
+  const refreshAcademic = useCallback(async () => {
+    try {
+      const subjectsList = await repos.academic.listSubjects();
+      const allTopics = await Promise.all(
+        subjectsList.map(async (s) => {
+          const tList = await repos.academic.listTopicsForSubject(s.id);
+          return tList.map((t) => ({ ...t, subjectName: s.name }));
+        }),
+      );
+      setAcademicSubjects(subjectsList);
+      setAcademicTopics(allTopics.flat());
+      setAcademicRevision((r) => r + 1);
+    } catch (e) {
+      console.error('Failed to load academic data:', e);
+    }
+  }, []);
   const refreshHabits = useCallback(async () => {
     const [nextHabits, nextArchivedHabits, logs] = await Promise.all([
       repos.habits.list(),
@@ -72,7 +91,7 @@ export function App() {
     setCompletedFocus(completedSessions);
   }, []);
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadTasks(), refreshHabits(), refreshProjects()]);
+    await Promise.all([loadTasks(), refreshHabits(), refreshProjects(), refreshNotes(), refreshAcademic()]);
     const [prefs, storedActive, sessions, custom, noteList] = await Promise.all([
       repos.preferences.get(), repos.focus.getActive(), repos.focus.listCompleted(), repos.layouts.listCustom(), repos.notes.list(),
     ]);
@@ -86,7 +105,7 @@ export function App() {
     setActiveFocus(active && active.status !== 'completed' ? active : null);
     setCompletedFocus(recoveredSessions);
     setCustomLayouts(custom);
-  }, [commitPreferences, loadTasks, refreshHabits, refreshProjects]);
+  }, [commitPreferences, loadTasks, refreshAcademic, refreshHabits, refreshNotes, refreshProjects]);
 
   useEffect(() => {
     let mounted = true;
@@ -301,7 +320,8 @@ export function App() {
   const getCalendarRange = useCallback((request: CalendarRangeRequest) => readCalendarRange(repos, request), []);
   const data: AppData = {
     tasks: taskState.tasks, projects, habits, archivedHabits, habitLogs, habitSchedules, notes, preferences, widgets, customLayouts, activeFocus, completedFocus,
-    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshNotes, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
+    academicSubjects, academicTopics, academicRevision,
+    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshNotes, refreshAcademic, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
     archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, createNote, updateNote, deleteNote, addChecklistItem, updateChecklistItem,
     toggleChecklistItem, deleteChecklistItem, reorderChecklistItems, listOrphanedNotes, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,

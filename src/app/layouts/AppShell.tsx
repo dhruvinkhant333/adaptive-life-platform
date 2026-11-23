@@ -242,7 +242,19 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       })}</nav>
     </div>
     <QuickAddDialog open={quickAddOpen} onClose={() => { setQuickAddOpen(false); setQuickAddProjectId(null); }} onCreate={createTask} projects={data.projects} initialProjectId={quickAddProjectId} />
-    <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} tasks={tasks} projects={data.projects} habits={data.habits} hiddenModules={data.preferences.hiddenModules} widgets={data.widgets.map((widget) => widget.type)} onNavigate={navigateTo} />
+    <SearchDialog
+      open={searchOpen}
+      onClose={() => setSearchOpen(false)}
+      tasks={tasks}
+      projects={data.projects}
+      habits={data.habits}
+      notes={data.notes}
+      academicSubjects={data.academicSubjects}
+      academicTopics={data.academicTopics}
+      hiddenModules={data.preferences.hiddenModules}
+      widgets={data.widgets.map((widget) => widget.type)}
+      onNavigate={navigateTo}
+    />
     <Modal title="Notifications" open={notificationsOpen} onClose={() => setNotificationsOpen(false)}>
       <div className="notice-card"><b>Not connected</b><p>Production notifications and reminders are not implemented. This prototype does not request notification permissions.</p></div>
     </Modal>
