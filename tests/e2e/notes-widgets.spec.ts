@@ -61,7 +61,7 @@ test.describe('Personal Content Domain & Widgets (Stage 2C)', () => {
     await expect(libraryModal).toBeVisible();
     await expect(libraryModal.getByText('Engineering Notes')).toBeVisible();
     await expect(libraryModal.getByText('• Library')).toBeVisible();
-    await libraryModal.getByLabel('Close notes library').click();
+    await libraryModal.getByRole('button', { name: 'Close dialog' }).click();
   });
 
   test('Sticky Note: add, color theme picker, content editing, and reload persistence', async ({ page }) => {
