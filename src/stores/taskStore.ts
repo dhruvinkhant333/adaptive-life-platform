@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import type { Task, TaskInput } from '../data/schemas';
-import type { TaskRepository } from '../data/repositories/types';
+import type { TaskDeletionSnapshot, TaskRepository } from '../data/repositories/types';
 
 export interface TaskState {
   tasks: Task[];
   loaded: boolean;
-  lastRemoved: Task | null;
+  lastRemoved: TaskDeletionSnapshot | null;
   load(): Promise<void>;
   add(input: TaskInput): Promise<Task>;
   toggle(id: string): Promise<void>;
@@ -28,16 +28,17 @@ export function createTaskStore(repo: TaskRepository) {
     edit: async (id, patch) => set(replace(await repo.update(id, patch))),
     toggleSubtask: async (id, sid) => set(replace(await repo.toggleSubtask(id, sid))),
     remove: async (id) => {
-      const cur = get().tasks.find((t) => t.id === id);
-      if (!cur) return;
-      await repo.remove(id);
-      set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id), lastRemoved: cur }));
+      if (!get().tasks.some((task) => task.id === id)) return;
+      const snapshot = await repo.remove(id);
+      if (!snapshot) return;
+      set((s) => ({ tasks: s.tasks.filter((task) => task.id !== id), lastRemoved: snapshot }));
     },
     undoRemove: async () => {
-      const t = get().lastRemoved;
-      if (!t) return;
-      await repo.restore(t);
-      set((s) => ({ tasks: [t, ...s.tasks].sort((a, b) => b.createdAt - a.createdAt), lastRemoved: null }));
+      const snapshot = get().lastRemoved;
+      if (!snapshot) return;
+      await repo.restore(snapshot);
+      const task = snapshot.task;
+      set((s) => ({ tasks: [task, ...s.tasks].sort((a, b) => b.createdAt - a.createdAt), lastRemoved: null }));
     },
   }));
 }

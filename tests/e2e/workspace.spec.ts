@@ -58,6 +58,12 @@ test('mobile Discover opens the module hub and More opens secondary destinations
   await expect(nav.getByRole('link')).toHaveText(['Today', 'Plan', 'Focus', 'Discover', 'More']);
   await nav.getByRole('link', { name: 'Discover' }).click();
   await expect(page.getByRole('heading', { name: 'Your module hub' })).toBeVisible();
+
+  await page.goto('/habits');
+  await expect(nav.getByRole('link', { name: 'Discover' })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/learn');
+  await expect(nav.getByRole('link', { name: 'Discover' })).toHaveAttribute('aria-current', 'page');
+
   await nav.getByRole('link', { name: 'More' }).click();
   await expect(page.getByRole('heading', { name: 'More for your workspace' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Settings & customization/ })).toBeVisible();

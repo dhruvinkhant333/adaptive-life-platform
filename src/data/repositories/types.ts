@@ -14,6 +14,13 @@ import type {
 import type { BackupFile, ImportReport } from '../schemas/backup';
 
 /** Domain logic depends only on these interfaces, so a SQLite implementation can replace Dexie later. */
+export interface TaskDeletionSnapshot {
+  task: Task;
+  linkedFocusSessions: FocusSession[];
+  linkedNotes: Array<{ note: NoteRecord; detachedUpdatedAt: number }>;
+  todayFocus: Preferences['todayFocus'];
+}
+
 export interface TaskRepository {
   list(): Promise<Task[]>;
   /** Returns tasks whose inclusive start/due date interval overlaps the requested range. */
@@ -22,8 +29,9 @@ export interface TaskRepository {
   update(id: string, patch: Partial<Pick<Task, 'title' | 'planningStatus' | 'priority' | 'category' | 'dueDate' | 'projectId' | 'startDate' | 'description' | 'tags' | 'subtasks' | 'subjectId' | 'topicId' | 'assessmentId'>>): Promise<Task>;
   setStatus(id: string, status: Task['status']): Promise<Task>;
   toggleSubtask(id: string, subtaskId: string): Promise<Task>;
-  remove(id: string): Promise<void>;
-  restore(task: Task): Promise<void>;
+  /** Removes a task atomically while preserving linked focus and Today-focus relationships for Undo. */
+  remove(id: string): Promise<TaskDeletionSnapshot | null>;
+  restore(snapshot: TaskDeletionSnapshot): Promise<void>;
 }
 export interface ProjectRepository {
   create(input: ProjectInput): Promise<Project>;

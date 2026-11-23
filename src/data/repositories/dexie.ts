@@ -17,7 +17,7 @@ import { addDays, toDateKey } from '../../utils/dates';
 import { createHabitSchedule, effectiveHabitSchedule, legacyFieldsForSchedule, legacyHabitSchedule, validateHabitScheduleHistory } from '../../utils/habitSchedules';
 import { personalEventOccursWithin } from '../../utils/personalEvents';
 import { deriveCanonicalLayout } from '../../utils/layoutEngine';
-import type { Repositories } from './types';
+import type { Repositories, TaskDeletionSnapshot } from './types';
 import { createAcademicRepository, recalculateStudyBlockActualsInternal } from './academicDexie';
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -369,12 +369,91 @@ export function createRepositories(db: AppDB): Repositories {
         const t = await getTask(id);
         return putTask({ ...t, subtasks: t.subtasks.map((s) => (s.id === subtaskId ? { ...s, done: !s.done } : s)) });
       },
-      remove: (id) => db.tasks.delete(id),
-      restore: async (task) => db.transaction('rw', [db.tasks, db.projects], async () => {
-        const valid = TaskSchema.parse(task);
-        await validateTaskProject(valid.projectId, valid.projectId);
-        await db.tasks.put(valid);
-      }),
+      remove: async (id): Promise<TaskDeletionSnapshot | null> => db.transaction(
+        'rw',
+        [db.tasks, db.focusSessions, db.preferences, db.notes],
+        async () => {
+          const rawTask = await db.tasks.get(id);
+          if (!rawTask) return null;
+
+          const task = TaskSchema.parse(rawTask);
+          const [focusRows, noteRows] = await Promise.all([
+            db.focusSessions.where('linkedTaskId').equals(id).toArray(),
+            db.notes.toArray(),
+          ]);
+          const linkedFocusSessions = focusRows.map((row) => FocusSessionSchema.parse(row));
+          const linkedNotes = noteRows
+            .map((row) => NoteRecordSchema.parse(row))
+            .filter((note) => note.taskId === id)
+            .map((note) => ({
+              note,
+              detachedUpdatedAt: Math.max(Date.now(), note.updatedAt + 1, note.createdAt),
+            }));
+
+          for (const session of linkedFocusSessions) {
+            await db.focusSessions.put(FocusSessionSchema.parse({ ...session, linkedTaskId: null }));
+          }
+          for (const entry of linkedNotes) {
+            await db.notes.put(NoteRecordSchema.parse({
+              ...entry.note,
+              taskId: null,
+              updatedAt: entry.detachedUpdatedAt,
+            }));
+          }
+
+          const preferences = await readPrefs();
+          const todayFocus = preferences.todayFocus;
+          if (todayFocus?.taskIds.includes(id)) {
+            await db.preferences.put(PreferencesSchema.parse({
+              ...preferences,
+              todayFocus: { ...todayFocus, taskIds: todayFocus.taskIds.filter((taskId) => taskId !== id) },
+            }));
+          }
+
+          await db.tasks.delete(id);
+          return { task, linkedFocusSessions, linkedNotes, todayFocus };
+        },
+      ),
+      restore: async (snapshot) => db.transaction(
+        'rw',
+        [db.tasks, db.projects, db.focusSessions, db.preferences, db.notes],
+        async () => {
+          const valid = TaskSchema.parse(snapshot.task);
+          await validateTaskProject(valid.projectId, valid.projectId);
+          await db.tasks.put(valid);
+
+          for (const deletedSession of snapshot.linkedFocusSessions) {
+            const current = await db.focusSessions.get(deletedSession.id);
+            if (current && FocusSessionSchema.parse(current).linkedTaskId === null) {
+              await db.focusSessions.put(FocusSessionSchema.parse({ ...current, linkedTaskId: valid.id }));
+            }
+          }
+
+          for (const entry of snapshot.linkedNotes) {
+            const current = await db.notes.get(entry.note.id);
+            if (!current) continue;
+            const note = NoteRecordSchema.parse(current);
+            if (note.taskId === null && note.updatedAt === entry.detachedUpdatedAt) {
+              await db.notes.put(NoteRecordSchema.parse({
+                ...note,
+                taskId: valid.id,
+                updatedAt: Math.max(Date.now(), note.updatedAt + 1, note.createdAt),
+              }));
+            }
+          }
+
+          if (snapshot.todayFocus?.taskIds.includes(valid.id)) {
+            const preferences = await readPrefs();
+            const currentFocus = preferences.todayFocus;
+            if (currentFocus?.date === snapshot.todayFocus.date && !currentFocus.taskIds.includes(valid.id)) {
+              await db.preferences.put(PreferencesSchema.parse({
+                ...preferences,
+                todayFocus: { ...currentFocus, taskIds: [...currentFocus.taskIds, valid.id] },
+              }));
+            }
+          }
+        },
+      ),
     },
     projects: {
       create: async (input) => {
