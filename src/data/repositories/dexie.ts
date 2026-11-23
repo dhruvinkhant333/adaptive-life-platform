@@ -387,7 +387,7 @@ export function createRepositories(db: AppDB): Repositories {
             .filter((note) => note.taskId === id)
             .map((note) => ({
               note,
-              detachedUpdatedAt: Math.max(Date.now(), note.createdAt),
+              detachedUpdatedAt: Math.max(Date.now(), note.updatedAt + 1, note.createdAt),
             }));
 
           for (const session of linkedFocusSessions) {
@@ -437,7 +437,7 @@ export function createRepositories(db: AppDB): Repositories {
               await db.notes.put(NoteRecordSchema.parse({
                 ...note,
                 taskId: valid.id,
-                updatedAt: Math.max(Date.now(), note.createdAt),
+                updatedAt: Math.max(Date.now(), note.updatedAt + 1, note.createdAt),
               }));
             }
           }
