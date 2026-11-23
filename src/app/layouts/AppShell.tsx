@@ -238,7 +238,17 @@ export function AppShell({ data, onDismissError }: AppShellProps) {
       </main>
       <nav className="mobile-nav" aria-label="Mobile navigation">{MOBILE_NAV.map((item) => {
         const Icon = item.id === 'today' ? CalendarDays : item.id === 'plan' ? CheckSquare : item.id === 'focus' ? Timer : item.id === 'discover' ? Compass : MoreHorizontal;
-        return <NavLink to={item.path} end={item.path === '/'} key={item.id} className={({ isActive }) => `mobile-nav-link ${isActive || item.id === 'more' && ['/settings', '/learn', '/progress', '/community', '/space', '/extensions'].includes(location.pathname) ? 'active' : ''}`}><span className={`mobile-nav-icon mobile-${item.id}`} aria-hidden="true"><Icon size={19} /></span><span>{item.label}</span></NavLink>;
+        const pathname = location.pathname;
+        const active = item.id === 'today'
+          ? pathname === '/'
+          : item.id === 'plan'
+            ? pathname === '/plan' || pathname.startsWith('/plan/')
+            : item.id === 'focus'
+              ? pathname === '/focus'
+              : item.id === 'discover'
+                ? pathname === '/discover' || pathname === '/habits' || pathname === '/learn' || pathname.startsWith('/learn/')
+                : ['/more', '/settings', '/progress', '/community', '/space', '/extensions'].includes(pathname);
+        return <Link to={item.path} key={item.id} aria-current={active ? 'page' : undefined} className={`mobile-nav-link ${active ? 'active' : ''}`}><span className={`mobile-nav-icon mobile-${item.id}`} aria-hidden="true"><Icon size={19} /></span><span>{item.label}</span></Link>;
       })}</nav>
     </div>
     <QuickAddDialog open={quickAddOpen} onClose={() => { setQuickAddOpen(false); setQuickAddProjectId(null); }} onCreate={createTask} projects={data.projects} initialProjectId={quickAddProjectId} />
