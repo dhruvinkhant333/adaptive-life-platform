@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -69,6 +69,7 @@ export function SubjectWorkspace({
     units,
     loading,
     error,
+    refresh: refreshHierarchy,
     createUnit,
     updateUnit,
     deleteUnit,
@@ -84,6 +85,7 @@ export function SubjectWorkspace({
   const {
     assessments,
     studyBlocks,
+    refresh: refreshSchedule,
     createAssessment,
     updateAssessment,
     deleteAssessment,
@@ -91,6 +93,14 @@ export function SubjectWorkspace({
     updateStudyBlock,
     deleteStudyBlock,
   } = useAcademicSchedule(subjectId);
+
+  // Synchronize hierarchy and schedule when backup or global academic state updates
+  useEffect(() => {
+    if (data.academicRevision > 0) {
+      void refreshHierarchy();
+      void refreshSchedule();
+    }
+  }, [data.academicRevision, refreshHierarchy, refreshSchedule]);
 
   // Active view tab synchronized with query param
   const [searchParams, setSearchParams] = useSearchParams();
@@ -119,6 +129,23 @@ export function SubjectWorkspace({
   }>({ open: false, unitId: '', topic: null });
   const [masteryEvidenceTopic, setMasteryEvidenceTopic] = useState<SyllabusTopic | null>(null);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+
+  const queryTopicId = searchParams.get('topicId');
+  useEffect(() => {
+    if (queryTopicId) {
+      setSelectedTopicId(queryTopicId);
+    }
+  }, [queryTopicId]);
+
+  const closeTopicDrawer = () => {
+    setSelectedTopicId(null);
+    if (searchParams.has('topicId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('topicId');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
   const [regressionModalState, setRegressionModalState] = useState<{
     open: boolean;
     topic: SyllabusTopic | null;
@@ -324,6 +351,7 @@ export function SubjectWorkspace({
       await createTopic(input);
       notify('Topic created successfully.');
     }
+    void data.refreshAcademic();
     setTopicModalState({ open: false, unitId: '', topic: null });
   };
 
@@ -619,6 +647,7 @@ export function SubjectWorkspace({
             onDeleteTopic={async (topicId) => {
               if (window.confirm('Delete this topic?')) {
                 await deleteTopic(topicId);
+                void data.refreshAcademic();
                 notify('Topic deleted.');
               }
             }}
@@ -1118,7 +1147,7 @@ export function SubjectWorkspace({
       {/* Topic Detail Drawer */}
       <TopicDetailDrawer
         open={Boolean(selectedTopic)}
-        onClose={() => setSelectedTopicId(null)}
+        onClose={closeTopicDrawer}
         topic={selectedTopic}
         subject={subject}
         unitTitle={selectedTopicUnit}
@@ -1140,7 +1169,7 @@ export function SubjectWorkspace({
         onRequestMasteryEvidence={(topic) => setMasteryEvidenceTopic(topic)}
         onCreateNote={(topic) => handleOpenNoteDialog(topic)}
         onEditTopic={(topic) => {
-          setSelectedTopicId(null);
+          closeTopicDrawer();
           setTopicModalState({ open: true, unitId: topic.unitId, topic });
         }}
       />

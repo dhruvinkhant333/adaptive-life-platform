@@ -2,6 +2,7 @@ import type {
   FocusSession, Habit, HabitInput, HabitLog, HabitSchedule, HabitScheduleRule, HabitUpdate, Layout, Preferences,
   PresetKey, Project, Task, WidgetConfig,
   NoteRecord, NoteCreateInput, NoteUpdateInput,
+  Subject, SyllabusTopic,
 } from '../data/schemas';
 import type { CalendarRangeRequest, CalendarRangeResult } from '../features/calendar';
 
@@ -18,12 +19,16 @@ export interface AppData {
   customLayouts: Layout[];
   activeFocus: FocusSession | null;
   completedFocus: FocusSession[];
+  academicSubjects: Subject[];
+  academicTopics: Array<SyllabusTopic & { subjectName?: string }>;
+  academicRevision: number;
   loading: boolean;
   error: string | null;
   refreshTasks(): Promise<void>;
   refreshProjects(): Promise<void>;
   refreshHabits(): Promise<void>;
   refreshNotes(): Promise<void>;
+  refreshAcademic(): Promise<void>;
   refreshAll(): Promise<void>;
   createHabit(input: HabitInput): Promise<void>;
   addHabit(name: string, frequency: Habit['frequency'], weeklyTarget: number): Promise<void>;

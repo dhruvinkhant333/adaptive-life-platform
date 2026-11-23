@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowDown, ArrowUp, Search } from 'lucide-react';
 import { visibleModules } from '../../data/modules';
-import { SAMPLE_ACADEMICS } from '../../data/mock-data/academics';
 import { buildSearchItems, GROUP_LABELS, search } from '../../utils/search';
-import type { Task, Habit, ModuleId, Project } from '../../data/schemas';
-import type { WidgetType } from '../../data/schemas';
+import type { Task, Habit, ModuleId, Project, WidgetType, NoteRecord, Subject, SyllabusTopic } from '../../data/schemas';
 
 interface SearchDialogProps {
   open: boolean;
@@ -12,20 +10,44 @@ interface SearchDialogProps {
   tasks: Task[];
   projects: Project[];
   habits: Habit[];
+  notes?: NoteRecord[];
+  academicSubjects?: Subject[];
+  academicTopics?: Array<SyllabusTopic & { subjectName?: string }>;
   hiddenModules: ModuleId[];
   widgets: WidgetType[];
   onNavigate(path: string): void;
 }
 
-export function SearchDialog({ open, onClose, tasks, projects, habits, hiddenModules, widgets, onNavigate }: SearchDialogProps) {
+export function SearchDialog({
+  open,
+  onClose,
+  tasks,
+  projects,
+  habits,
+  notes = [],
+  academicSubjects = [],
+  academicTopics = [],
+  hiddenModules,
+  widgets,
+  onNavigate,
+}: SearchDialogProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => {
-    const items = buildSearchItems({ tasks, projects, habits, modules: visibleModules(hiddenModules), academics: SAMPLE_ACADEMICS, widgets });
+    const items = buildSearchItems({
+      tasks,
+      projects,
+      habits,
+      notes,
+      subjects: academicSubjects,
+      topics: academicTopics,
+      modules: visibleModules(hiddenModules),
+      widgets,
+    });
     return search(items, query);
-  }, [tasks, projects, habits, hiddenModules, widgets, query]);
+  }, [tasks, projects, habits, notes, academicSubjects, academicTopics, hiddenModules, widgets, query]);
   const results = groups.flatMap((group) => group.items);
 
   useEffect(() => {
@@ -65,7 +87,7 @@ export function SearchDialog({ open, onClose, tasks, projects, habits, hiddenMod
           aria-activedescendant={results[active] ? `search-result-${results[active].type}-${results[active].id}` : undefined}
         /><kbd>ESC</kbd></div>
         <div className="search-results" id="search-results" role="listbox" aria-label="Search results">
-          {!query.trim() && <p className="search-hint">Search tasks, habits, dashboard widgets, destinations and sample academic records.</p>}
+          {!query.trim() && <p className="search-hint">Search tasks, habits, notes, academics, dashboard widgets and destinations.</p>}
           {query.trim() && groups.length === 0 && <p className="search-hint">No results found for “{query}”.</p>}
           {groups.map((group) => <div className="search-group" role="group" aria-label={GROUP_LABELS[group.type]} key={group.type}>
             <h3>{GROUP_LABELS[group.type]}</h3>

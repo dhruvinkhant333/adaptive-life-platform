@@ -48,7 +48,22 @@ export function LearnWorkspace({ data, notify }: LearnWorkspaceProps) {
     createSubject,
     updateSubject,
     deleteSubject,
-  } = useAcademicData();
+  } = useAcademicData(data.academicRevision);
+
+  const handleCreateSubject = async (input: Parameters<typeof createSubject>[0]) => {
+    const res = await createSubject(input);
+    void data.refreshAcademic();
+    return res;
+  };
+  const handleUpdateSubject = async (id: string, patch: Parameters<typeof updateSubject>[1]) => {
+    const res = await updateSubject(id, patch);
+    void data.refreshAcademic();
+    return res;
+  };
+  const handleDeleteSubject = async (id: string) => {
+    await deleteSubject(id);
+    void data.refreshAcademic();
+  };
 
   if (error) {
     return (
@@ -79,7 +94,7 @@ export function LearnWorkspace({ data, notify }: LearnWorkspaceProps) {
                 subjects={subjects}
                 loading={loading}
                 onSaveProfile={saveProfile}
-                onCreateSubject={createSubject}
+                onCreateSubject={handleCreateSubject}
               />
             }
           />
@@ -89,8 +104,8 @@ export function LearnWorkspace({ data, notify }: LearnWorkspaceProps) {
               <SubjectRouteWrapper
                 data={data}
                 notify={notify}
-                onUpdateSubject={updateSubject}
-                onDeleteSubject={deleteSubject}
+                onUpdateSubject={handleUpdateSubject}
+                onDeleteSubject={handleDeleteSubject}
               />
             }
           />
@@ -104,7 +119,7 @@ export function LearnWorkspace({ data, notify }: LearnWorkspaceProps) {
                 subjects={subjects}
                 loading={loading}
                 onSaveProfile={saveProfile}
-                onCreateSubject={createSubject}
+                onCreateSubject={handleCreateSubject}
               />
             }
           />
