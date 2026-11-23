@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AppDB } from '../data/db';
 import { createRepositories } from '../data/repositories/dexie';
 import { PreferencesSchema } from '../data/schemas';
+import { createSession } from '../utils/timer';
+import { toDateKey } from '../utils/dates';
 import { createTaskStore } from '../stores/taskStore';
 import { currentStreak, weeklyProgress } from '../utils/habits';
 import { setShowCompletedForContext, showCompletedForContext } from '../utils/planning';
@@ -26,10 +28,24 @@ describe('tasks', () => {
     expect(store.getState().tasks[0].subtasks[0].done).toBe(true);
     await store.getState().edit(t.id, { title: 'Revise unit 4', dueDate: '2026-11-10' });
     expect(store.getState().tasks[0].title).toBe('Revise unit 4');
+
+    const focusSession = createSession(25 * 60_000, Date.now(), t.id);
+    await repos.focus.save(focusSession);
+    const focusDate = toDateKey();
+    await repos.preferences.save({ todayFocus: { date: focusDate, taskIds: [t.id] } });
+    const linkedNote = await repos.notes.create({ type: 'quickNote', title: 'Task context', taskId: t.id, content: 'Keep this note.' });
+
     await store.getState().remove(t.id);
     expect(store.getState().tasks).toHaveLength(0);
+    expect(await repos.focus.getActive()).toMatchObject({ id: focusSession.id, linkedTaskId: null });
+    expect((await repos.preferences.get()).todayFocus?.taskIds).toEqual([]);
+    expect(await repos.notes.get(linkedNote.id)).toMatchObject({ id: linkedNote.id, taskId: null, content: 'Keep this note.' });
+
     await store.getState().undoRemove();
     expect(store.getState().tasks).toHaveLength(1);
+    expect(await repos.focus.getActive()).toMatchObject({ id: focusSession.id, linkedTaskId: t.id });
+    expect((await repos.preferences.get()).todayFocus).toEqual({ date: focusDate, taskIds: [t.id] });
+    expect(await repos.notes.get(linkedNote.id)).toMatchObject({ id: linkedNote.id, taskId: t.id, content: 'Keep this note.' });
   });
   it('rejects an empty title and a malformed date', async () => {
     const { repos } = fresh();
