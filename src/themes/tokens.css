@@ -1670,7 +1670,19 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
 
 /* Notes Library Modal */
 .alp-library-modal {
+  display: flex;
+  flex-direction: column;
   width: min(650px, calc(100vw - 32px));
+  max-height: min(85vh, 740px);
+  margin: auto;
+}
+.alp-library-modal-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 20px;
 }
 .alp-library-search {
   display: flex;
