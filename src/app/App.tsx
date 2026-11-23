@@ -71,6 +71,15 @@ export function App() {
     }
     setCompletedFocus(completedSessions);
   }, []);
+  const refreshTaskRelationships = useCallback(async () => {
+    const [nextPreferences] = await Promise.all([
+      repos.preferences.get(),
+      refreshNotes(),
+      refreshFocus(),
+    ]);
+    commitPreferences(nextPreferences);
+  }, [commitPreferences, refreshFocus, refreshNotes]);
+
   const refreshAll = useCallback(async () => {
     await Promise.all([loadTasks(), refreshHabits(), refreshProjects()]);
     const [prefs, storedActive, sessions, custom, noteList] = await Promise.all([
@@ -301,7 +310,7 @@ export function App() {
   const getCalendarRange = useCallback((request: CalendarRangeRequest) => readCalendarRange(repos, request), []);
   const data: AppData = {
     tasks: taskState.tasks, projects, habits, archivedHabits, habitLogs, habitSchedules, notes, preferences, widgets, customLayouts, activeFocus, completedFocus,
-    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshNotes, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
+    loading, error, refreshTasks, refreshProjects, refreshHabits, refreshNotes, refreshTaskRelationships, refreshAll, createHabit, addHabit, updateHabit, scheduleHabit,
     archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, createNote, updateNote, deleteNote, addChecklistItem, updateChecklistItem,
     toggleChecklistItem, deleteChecklistItem, reorderChecklistItems, listOrphanedNotes, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
