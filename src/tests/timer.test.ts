@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AppDB } from '../data/db';
 import { createRepositories } from '../data/repositories/dexie';
-import { createSession, elapsedMs, pause, remainingMs, resume, settle } from '../utils/timer';
+import { confirmFocus, createSession, elapsedMs, pause, remainingMs, resume, settle } from '../utils/timer';
 
 const MIN = 60_000;
 describe('focus timer', () => {
@@ -28,6 +28,18 @@ describe('focus timer', () => {
     await repos.focus.save(done);
     expect(await repos.focus.getActive()).toBeUndefined();
     expect(await repos.focus.listCompleted()).toHaveLength(1);
+  });
+  it('stores a self-reported focus reflection without changing recorded session time', () => {
+    const completed = settle(createSession(25 * MIN, 10_000, 'task-1'), 10_000 + 25 * MIN);
+    expect(completed.status).toBe('completed');
+    expect(completed.confirmedFocus).toBeNull();
+
+    const reviewed = confirmFocus(completed, true);
+    expect(reviewed.confirmedFocus).toBe(true);
+    expect(reviewed.durationMs).toBe(completed.durationMs);
+    expect(reviewed.startedAt).toBe(completed.startedAt);
+    expect(reviewed.completedAt).toBe(completed.completedAt);
+    expect(remainingMs(reviewed, 10_000 + 30 * MIN)).toBe(0);
   });
   it('recovers a paused session without losing its frozen time', async () => {
     const name = `timer-${Math.random()}`;
