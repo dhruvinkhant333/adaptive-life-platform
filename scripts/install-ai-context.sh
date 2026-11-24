@@ -10,7 +10,7 @@ fi
 SOURCE="$ROOT_DIR/docs/ai/ALP_GLOBAL_AGENT_BRIDGE.md"
 START_MARKER="<!-- ALP_AGENT_CONTEXT_START -->"
 END_MARKER="<!-- ALP_AGENT_CONTEXT_END -->"
-STAMP="$(date +%Y%m%d-%H%M%S)-$"
+STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 
 install_block() {
   local target="$1"
