@@ -361,7 +361,19 @@ export function FocusPage({ data }: { data: AppData }) {
   const [duration, setDuration] = useState(25);
   const [linkedTaskId, setLinkedTaskId] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [reviewingSessionId, setReviewingSessionId] = useState<string | null>(null);
+  const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
+  const toggleTask = useTaskStore((state) => state.toggle);
   const active = data.activeFocus;
+  // Review only the newest completed session. Older unreviewed sessions remain
+  // visible in history without creating a backlog of prompts on every visit.
+  const latestCompleted = !active ? data.completedFocus[0] : undefined;
+  const pendingReview = latestCompleted?.confirmedFocus === null ? latestCompleted : undefined;
+  const latestLinkedTask = latestCompleted?.linkedTaskId
+    ? data.tasks.find((task) => task.id === latestCompleted.linkedTaskId && task.status === 'open')
+    : undefined;
+  const followUpSession = pendingReview ?? (latestLinkedTask ? latestCompleted : undefined);
+  const followUpTask = latestLinkedTask;
   useEffect(() => {
     if (active?.status !== 'running') return;
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
@@ -376,6 +388,28 @@ export function FocusPage({ data }: { data: AppData }) {
   }, [active?.status, left, refreshFocus, showError]);
   const display = `${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
   const run = (action: () => Promise<void>) => { void action().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer action failed.')); };
+  const saveReflection = async (focused: boolean) => {
+    if (!pendingReview) return;
+    setReviewingSessionId(pendingReview.id);
+    try {
+      await data.reviewFocusSession(pendingReview.id, focused);
+    } catch (error) {
+      data.showError(error instanceof Error ? error.message : 'Session reflection could not be saved.');
+    } finally {
+      setReviewingSessionId(null);
+    }
+  };
+  const completeFollowUpTask = async () => {
+    if (!followUpTask) return;
+    setCompletingTaskId(followUpTask.id);
+    try {
+      await toggleTask(followUpTask.id);
+    } catch (error) {
+      data.showError(error instanceof Error ? error.message : 'Task could not be completed.');
+    } finally {
+      setCompletingTaskId(null);
+    }
+  };
   return <section className="page focus-page">
     <PageHeader
       eyebrow="FOCUS"
@@ -397,7 +431,25 @@ export function FocusPage({ data }: { data: AppData }) {
         <button className="button secondary" onClick={() => run(data.resetFocus)}>End session</button>
       </>}</div>
       <p className="disclaimer focus-disclaimer">Time is calculated from saved timestamps and pause state. Elapsed time does not guarantee actual focus; no activity is monitored.</p>
-    </div><aside className="focus-aside panel"><div className="panel-heading"><div><h2>Recent sessions</h2><p>Completed sessions stored on this device.</p></div></div>
+    </div><aside className="focus-aside panel">
+      {followUpSession && <section className="focus-review-card" role="region" aria-label="Post-session review">
+        <span className="focus-review-eyebrow">{pendingReview ? 'SESSION REVIEW' : 'NEXT STEP'}</span>
+        <h2>{pendingReview ? 'How did that session go?' : 'Ready for your next step?'}</h2>
+        <p>{Math.round(followUpSession.durationMs / 60_000)} minutes recorded{followUpTask ? ` · ${followUpTask.title}` : ''}. Your concentration is self-reported, never inferred.</p>
+        {pendingReview
+          ? <div className="focus-review-actions" role="group" aria-label="Rate your focus session">
+              <button type="button" className="button primary" disabled={reviewingSessionId === pendingReview.id} onClick={() => void saveReflection(true)}>Focused</button>
+              <button type="button" className="button secondary" disabled={reviewingSessionId === pendingReview.id} onClick={() => void saveReflection(false)}>Interrupted</button>
+            </div>
+          : <p className="focus-review-saved" role="status">Your reflection: {followUpSession.confirmedFocus ? 'Focused' : 'Interrupted'}.</p>}
+        {followUpTask && <div className="focus-follow-up-task">
+          <span>Finished this task?</span>
+          <button type="button" className="button secondary" disabled={completingTaskId === followUpTask.id} onClick={() => void completeFollowUpTask()} aria-label={`Mark ${followUpTask.title} complete`}>
+            <Check size={14}/> Mark task complete
+          </button>
+        </div>}
+      </section>}
+      <div className="panel-heading"><div><h2>Recent sessions</h2><p>Completed sessions stored on this device.</p></div></div>
       {data.completedFocus.length ? <ul className="session-list">{data.completedFocus.slice(0, 6).map((session) => <li key={session.id}><span className="session-icon"><Check size={15} /></span><span><b>{Math.round(session.durationMs / 60_000)} minute session</b><small>{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(session.startedAt)}{session.linkedTaskId ? ` · ${data.tasks.find((task) => task.id === session.linkedTaskId)?.title ?? 'Linked task'}` : ''}</small></span><span className="session-confirm">{session.confirmedFocus === null ? 'Not rated' : session.confirmedFocus ? 'Focused' : 'Interrupted'}</span></li>)}</ul> : <div className="widget-empty">Completed sessions will appear here. Focus is self-reported, never inferred.</div>}
       <p className="accessibility-note">Elapsed time is stored; concentration is not monitored or inferred.</p>
     </aside></div>

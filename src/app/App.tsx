@@ -11,7 +11,7 @@ import { repos, useTaskStore } from './providers/services';
 import { AppShell } from './layouts/AppShell';
 import type { AppData } from './types';
 import { toDateKey, weekStartKey } from '../utils/dates';
-import { createSession, finishEarly, pause, resume, settle } from '../utils/timer';
+import { confirmFocus, createSession, finishEarly, pause, resume, settle } from '../utils/timer';
 import { readableOn } from '../utils/contrast';
 import { deriveCanonicalLayout } from '../utils/layoutEngine';
 import { getCalendarRange as readCalendarRange } from '../features/calendar';
@@ -34,6 +34,7 @@ export function App() {
   const latestAppliedSeqRef = useRef(0);
   const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
+  const startingFocusRef = useRef(false);
   const [completedFocus, setCompletedFocus] = useState<FocusSession[]>([]);
   const [academicSubjects, setAcademicSubjects] = useState<Subject[]>([]);
   const [academicTopics, setAcademicTopics] = useState<Array<SyllabusTopic & { subjectName?: string }>>([]);
@@ -253,10 +254,15 @@ export function App() {
     await refreshHabits();
   };
   const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null, subjectId = null, topicId = null, studyBlockId = null) => {
-    if (activeFocus) return;
-    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId, studyBlockId);
-    await repos.focus.save(session);
-    setActiveFocus(session);
+    if (activeFocus || startingFocusRef.current) return;
+    startingFocusRef.current = true;
+    try {
+      const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId, studyBlockId);
+      await repos.focus.save(session);
+      setActiveFocus(session);
+    } finally {
+      startingFocusRef.current = false;
+    }
   };
   const pauseFocus: AppData['pauseFocus'] = async () => {
     if (!activeFocus) return;
@@ -281,6 +287,12 @@ export function App() {
     const next = finishEarly(activeFocus, Date.now());
     await repos.focus.save(next);
     setActiveFocus(null);
+    await refreshFocus();
+  };
+  const reviewFocusSession: AppData['reviewFocusSession'] = async (id, focused) => {
+    const session = (await repos.focus.listCompleted()).find((item) => item.id === id);
+    if (!session) throw new Error('Completed focus session was not found.');
+    await repos.focus.save(confirmFocus(session, focused));
     await refreshFocus();
   };
   const createNote: AppData['createNote'] = async (input) => {
@@ -334,7 +346,7 @@ export function App() {
     archiveHabit, restoreHabit, setHabitCheckIn, toggleHabit, createNote, updateNote, deleteNote, addChecklistItem, updateChecklistItem,
     toggleChecklistItem, deleteChecklistItem, reorderChecklistItems, listOrphanedNotes, updatePreferences, switchPreset,
     setWidgets, restoreWidgets, savePersonalLayout, loadPersonalLayout, startFocus, pauseFocus, resumeFocus,
-    resetFocus, finishFocusEarly, refreshFocus, showError, getCalendarRange,
+    resetFocus, finishFocusEarly, reviewFocusSession, refreshFocus, showError, getCalendarRange,
   };
 
   if (loading) return <main className="loading-screen" aria-live="polite">Loading your local workspace…</main>;

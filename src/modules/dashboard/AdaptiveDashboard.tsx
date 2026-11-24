@@ -324,6 +324,12 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
                     task={task}
                     focused={selectedIsToday && focusedIds.has(task.id)}
                     focusDisabled={!selectedIsToday}
+                    focusBusy={!!data.activeFocus}
+                    onStartFocus={() => {
+                      void data.startFocus(25, task.id)
+                        .then(() => navigate('/focus'))
+                        .catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Focus session could not be started.'));
+                    }}
                     onToggleFocus={() => toggleTodayFocus(task.id)}
                     onToggle={() => void toggleTask(task.id).catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Task status could not be changed.'))}
                   />
@@ -958,13 +964,24 @@ function greeting(): string {
   return 'Good evening.';
 }
 
-function DailyTaskRow({ task, focused, focusDisabled, onToggle, onToggleFocus }: { task: Task; focused: boolean; focusDisabled: boolean; onToggle(): void; onToggleFocus(): void }) {
+function DailyTaskRow({ task, focused, focusDisabled, focusBusy, onStartFocus, onToggle, onToggleFocus }: {
+  task: Task;
+  focused: boolean;
+  focusDisabled: boolean;
+  focusBusy: boolean;
+  onStartFocus(): void;
+  onToggle(): void;
+  onToggleFocus(): void;
+}) {
   return <div className={`alp-daily-row ${task.status === 'done' ? 'is-complete' : ''}`}>
     <button className={`check-control ${task.status === 'done' ? 'checked' : ''}`} aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`} onClick={onToggle}>{task.status === 'done' && <Check size={12} />}</button>
     <span className={`alp-entry-symbol task ${task.category}`}><Check size={14} /></span>
     <Link className="alp-daily-row-copy" to={`/plan/task/${encodeURIComponent(task.id)}`}><b>{task.title}</b><small>{task.projectId ? 'Project task' : `${task.category[0].toUpperCase()}${task.category.slice(1)} · ${task.priority} priority`}</small></Link>
     <span className={`alp-entry-kind task ${task.priority}`}>{task.priority}</span>
-    {task.status === 'open' && task.planningStatus === 'planned' && <button type="button" className={`focus-task-toggle ${focused ? 'is-focused' : ''}`} aria-label={focused ? `Remove ${task.title} from focus` : `Mark ${task.title} as focus`} aria-description={focusDisabled ? 'Focus markers can only be changed while viewing today' : undefined} title={focusDisabled ? 'Focus markers can only be changed while viewing today' : undefined} aria-pressed={focused} disabled={focusDisabled} onClick={onToggleFocus}><Target size={13}/><span>{focused ? 'Focused' : 'Focus'}</span></button>}
+    {task.status === 'open' && task.planningStatus === 'planned' && <>
+      <button type="button" className="focus-task-start" aria-label={`Start focus on ${task.title}`} title={focusBusy ? 'A focus session is already active' : `Start a 25-minute focus session for ${task.title}`} disabled={focusBusy} onClick={onStartFocus}><Play size={13}/><span>Start</span></button>
+      <button type="button" className={`focus-task-toggle ${focused ? 'is-focused' : ''}`} aria-label={focused ? `Remove ${task.title} from focus` : `Mark ${task.title} as focus`} aria-description={focusDisabled ? 'Focus markers can only be changed while viewing today' : undefined} title={focusDisabled ? 'Focus markers can only be changed while viewing today' : undefined} aria-pressed={focused} disabled={focusDisabled} onClick={onToggleFocus}><Target size={13}/><span>{focused ? 'Focused' : 'Focus'}</span></button>
+    </>}
     {task.status === 'done' && focused && <span className="focus-task-state"><Target size={13}/> Focused</span>}
   </div>;
 }
