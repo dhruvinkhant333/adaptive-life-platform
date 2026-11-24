@@ -32,7 +32,7 @@ This roadmap extends existing ALP capabilities. It is not permission to replace 
 
 ### Gate 0 — Stabilize the initial delivery stack
 
-<badge>Complete on 2026-11-24</badge>
+**Status: Complete on 2026-11-24**
 
 The initial foundation has been merged into `main`:
 
