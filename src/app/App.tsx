@@ -34,6 +34,7 @@ export function App() {
   const latestAppliedSeqRef = useRef(0);
   const [customLayouts, setCustomLayouts] = useState<Layout[]>([]);
   const [activeFocus, setActiveFocus] = useState<FocusSession | null>(null);
+  const startingFocusRef = useRef(false);
   const [completedFocus, setCompletedFocus] = useState<FocusSession[]>([]);
   const [academicSubjects, setAcademicSubjects] = useState<Subject[]>([]);
   const [academicTopics, setAcademicTopics] = useState<Array<SyllabusTopic & { subjectName?: string }>>([]);
@@ -253,10 +254,15 @@ export function App() {
     await refreshHabits();
   };
   const startFocus: AppData['startFocus'] = async (durationMinutes, linkedTaskId = null, subjectId = null, topicId = null, studyBlockId = null) => {
-    if (activeFocus) return;
-    const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId, studyBlockId);
-    await repos.focus.save(session);
-    setActiveFocus(session);
+    if (activeFocus || startingFocusRef.current) return;
+    startingFocusRef.current = true;
+    try {
+      const session = createSession(durationMinutes * 60_000, Date.now(), linkedTaskId, subjectId, topicId, studyBlockId);
+      await repos.focus.save(session);
+      setActiveFocus(session);
+    } finally {
+      startingFocusRef.current = false;
+    }
   };
   const pauseFocus: AppData['pauseFocus'] = async () => {
     if (!activeFocus) return;
