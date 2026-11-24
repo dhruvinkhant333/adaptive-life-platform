@@ -168,11 +168,11 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
         run: |
-          printf 'lint: %s\\n' "$LINT_RESULT"
-          printf 'typecheck: %s\\n' "$TYPECHECK_RESULT"
-          printf 'unit-tests: %s\\n' "$UNIT_RESULT"
-          printf 'build: %s\\n' "$BUILD_RESULT"
-          printf 'e2e: %s\\n' "$E2E_RESULT"
+          echo "lint: $LINT_RESULT"
+          echo "typecheck: $TYPECHECK_RESULT"
+          echo "unit-tests: $UNIT_RESULT"
+          echo "build: $BUILD_RESULT"
+          echo "e2e: $E2E_RESULT"
 
           for result in "$LINT_RESULT" "$TYPECHECK_RESULT" "$UNIT_RESULT" "$BUILD_RESULT" "$E2E_RESULT"; do
             if [ "$result" != "success" ]; then
