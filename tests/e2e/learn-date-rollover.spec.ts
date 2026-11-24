@@ -48,6 +48,9 @@ test.describe('Local date rollover stays current in active workspaces', () => {
     const assessmentDialog = page.getByRole('dialog', { name: 'New Academic Assessment' });
     await assessmentDialog.getByLabel(/Assessment Title/).fill('CS304 Midterm');
     await assessmentDialog.getByLabel(/Date/).fill('2026-12-08');
+    // Link the assessment to the new topic so the planner has a legitimate
+    // unstarted-topic recommendation to display before the date rollover.
+    await assessmentDialog.getByLabel('Virtual Memory & Paging').check();
     await assessmentDialog.getByRole('button', { name: 'Create Assessment' }).click();
     await expect(assessmentDialog).not.toBeVisible();
 
