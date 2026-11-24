@@ -31,7 +31,7 @@ install_block() {
     fi
 
     local temp
-    temp="$(mktemp "\${target}.XXXXXX")"
+    temp="$(mktemp "${target}.XXXXXX")"
     awk -v start="$START_MARKER" -v end="$END_MARKER" -v source="$SOURCE" '
       $0 == start {
         while ((getline line < source) > 0) print line
@@ -63,7 +63,7 @@ install_block() {
   printf 'Appended ALP context to %s (backup: %s.bak.%s)\n' "$target" "$target" "$STAMP"
 }
 
-case "\${1:---all}" in
+case "${1:---all}" in
   --antigravity)
     install_block "$HOME/.gemini/config/AGENTS.md"
     ;;
