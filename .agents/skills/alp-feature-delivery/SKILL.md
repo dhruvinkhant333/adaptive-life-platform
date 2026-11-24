@@ -18,11 +18,11 @@ Use this skill for ALP feature implementation, bug fixes, refactors and browser 
 
 Run one compact snapshot from the repository root:
 
-    printf '\\n== location ==\\n'; pwd
-    printf '\\n== git ==\\n'; git status --short --branch
+    printf '\n== location ==\n'; pwd
+    printf '\n== git ==\n'; git status --short --branch
     printf 'branch: '; git branch --show-current
     printf 'head: '; git rev-parse --short HEAD
-    printf '\\n== worktrees ==\\n'; git worktree list
+    printf '\n== worktrees ==\n'; git worktree list
 
 Do not repeat the same checks unless a branch/worktree or working-tree state changed. Do not run a broad history audit unless a concrete risk requires it.
 
