@@ -82,6 +82,7 @@ git worktree list
 - Do not `git add`, commit, push, merge or open a pull request unless the user explicitly asks.
 - Do not modify `.env` files, secrets, user data or local IndexedDB data.
 - Keep changes focused. Report every changed file and why it changed.
+- Keep repository inspection efficient: take one concise status/branch/HEAD/worktree snapshot, then inspect only relevant files. Do not repeat broad status/log/tree audits unless repository state changed or a specific risk requires them.
 
 ## 6. Standard verification commands
 
@@ -108,19 +109,14 @@ npx playwright test tests/e2e/calendar.spec.ts
 - If a command cannot run, state the exact reason. Never claim a test, build, visual review or browser check passed unless it actually ran and passed.
 - Do not delete, skip or weaken tests just to get a green result. If expected behaviour intentionally changes, update the assertion to the agreed behaviour and add coverage for the new behaviour.
 
-## 7. Known verification state from the user's 2026-11-08 run
+## 7. AI context, current roadmap and verification baseline
 
-This is a captured starting point, not a permanent accepted baseline. Re-run checks before relying on it.
-
-- `npm ci`: completed; npm reported 0 vulnerabilities in that install.
-- `npm run typecheck`: passed (the next command ran).
-- `npm run build`: passed.
-- `npm test`: 115 passed, 1 failed. `src/tests/search.test.ts` expected the old desktop navigation paths but the current navigation also included `/plan/calendar`. Determine whether the new Calendar navigation is intentional; if it is, update the test to the agreed navigation contract. Do not blindly remove the Calendar entry or blindly change the test.
-- `npm run test:e2e`: 38 of 50 browser runs passed and 12 failed. These represent six scenarios failing in both Chromium projects. Reported failure patterns included:
-  - `getByLabel('Task title')` matching both the new inline capture field (`New task title`) and the Quick Add dialog field (`Task title`). Check accessible naming and test locator intent; keep names clear and unique.
-  - A task appearing in both the Up Next region and daily task list, causing a non-exact link locator to match two legitimate links. Decide whether this duplication is desirable UI; if both links remain, make test queries scoped or exact rather than hiding useful functionality.
-  - The failures include task creation, focus marker setup, task details, Inbox-to-Plan flow, Upcoming rescheduling and completed-task preferences. Re-run and inspect traces after addressing the underlying ambiguity.
-- Do not treat these failures as harmless. Fix the product or test contract deliberately and demonstrate the result.
+- Start with [AI Context](docs/ai/ALP_AI_CONTEXT.md) for the cross-agent product/architecture snapshot.
+- For product planning, UX discovery and feature sequencing, use [Daily Productivity Experience](docs/product/DAILY_PRODUCTIVITY_EXPERIENCE.md).
+- [ChatGPT setup](docs/ai/CHATGPT_SETUP.md) explains how to carry ALP context into new ChatGPT chats and a dedicated Project.
+- Antigravity workspace rules and skills live in .agents/rules/ and .agents/skills/. Root AGENTS.md remains the detailed project contract and is automatically discovered by supported repository-aware agents.
+- Run bash scripts/install-ai-context.sh --all from the ALP repository to add a conditional ALP pointer to the user's Antigravity and Codex global instruction files. The script preserves and backs up existing content.
+- The earlier 2026-11-08 test counts were historical, not a current baseline. Always check current CI or run relevant tests before relying on a result.
 
 ## 8. Agent collaboration protocol
 
