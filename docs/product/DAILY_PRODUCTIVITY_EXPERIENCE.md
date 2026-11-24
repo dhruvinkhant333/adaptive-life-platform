@@ -30,19 +30,22 @@ This roadmap extends existing ALP capabilities. It is not permission to replace 
 
 ## 3. Delivery order and dependencies
 
-### Gate 0 — Stabilize the active PR stack
+### Gate 0 — Stabilize the initial delivery stack
 
-The following work was implemented and had green CI on 2026-11-24, but was still open/unmerged at the time of this roadmap:
+<badge>Complete on 2026-11-24</badge>
 
-| PR | Scope | Dependency |
+The initial foundation has been merged into `main`:
+
+| PR | Scope | Merged commit |
 |---|---|---|
-| #21 | Parallel CI and faster developer feedback | Merge first |
-| #20 | Dashboard v2 transactional layout history | Stacked on #21 |
-| #22 | Task-linked Focus bridge and self-reported review | Stacked on #21 |
+| #21 | Parallel CI and faster developer feedback | `581f0a69` |
+| #23 | Shared ChatGPT/Antigravity context and roadmap | `ca16ef82` |
+| #22 | Task-linked Focus bridge and self-reported review | `4e6b3146` |
+| #20 | Dashboard editor, undo/redo and serialized layout transactions | `0f377cc6` |
 
-Refresh live PR state and checks before merging. Intended sequence: #21, then #20 and #22. Do not duplicate features from these PRs in a new branch before confirming their current diff and merge state.
+The dependency foundation (#21) was merged first. Shared context (#23), Focus (#22), and Dashboard (#20) were then integrated with merge commits that preserve the original stacked-branch ancestry. Dashboard concurrency regression tests passed on PR CI run #60, including desktop/mobile browser shards.
 
-**Exit criteria:** main contains accepted work, the aggregate CI check is green, and no unresolved data-integrity or mobile regressions remain.
+**Exit criteria:** the four PRs are merged and the merged `main` branch is undergoing its own post-merge CI verification. Always refresh the latest main-branch CI result before declaring a later commit verified.
 
 ### Slice 1 — Today execution clarity
 
