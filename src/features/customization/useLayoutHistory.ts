@@ -5,6 +5,20 @@ import { deriveCanonicalLayout } from '../../utils/layoutEngine';
 export const DEFAULT_MAX_HISTORY = 30;
 
 /**
+ * Serializes asynchronous layout operations while allowing the queue to recover
+ * after a rejected operation. Each queued callback reads the latest committed state.
+ */
+export function createLayoutOperationQueue() {
+  let pending: Promise<void> = Promise.resolve();
+
+  return function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = pending.then(operation, operation);
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+  };
+}
+
+/**
  * Compares two widget layouts for deep structural equality across count, order,
  * IDs, widget types, sizes, grid positions, and options.
  */
@@ -311,6 +325,10 @@ export interface UseLayoutHistoryResult {
     persistFn: (canonical: WidgetConfig[]) => Promise<void>,
     recordHistory?: boolean,
   ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
+  updateLayoutTransactional: (
+    update: (current: WidgetConfig[]) => WidgetConfig[],
+    persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
   undoTransactional: (
     persistFn: (canonical: WidgetConfig[]) => Promise<void>,
   ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
@@ -337,6 +355,7 @@ export function useLayoutHistory(
   const maxHistory = options?.maxHistory ?? DEFAULT_MAX_HISTORY;
   const stateRef = useRef<LayoutHistoryState>(createInitialHistoryState(initialWidgets, maxHistory));
   const [historyState, setHistoryState] = useState<LayoutHistoryState>(() => stateRef.current);
+  const enqueueOperation = useRef(createLayoutOperationQueue()).current;
 
   // Synchronize initial baseline if widgets load asynchronously and user has not performed any edits yet
   useEffect(() => {
@@ -401,77 +420,97 @@ export function useLayoutHistory(
   }, []);
 
   const commitLayoutTransactionalHook = useCallback(
-    async (
+    (
       nextWidgets: WidgetConfig[],
       persistFn: (canonical: WidgetConfig[]) => Promise<void>,
       recordHistory = true,
-    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
-      const res = await commitLayoutTransactional(stateRef.current, nextWidgets, persistFn, recordHistory);
-      if (res.nextState !== stateRef.current) {
-        stateRef.current = res.nextState;
-        setHistoryState(res.nextState);
-      }
-      return res;
-    },
-    [],
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        const res = await commitLayoutTransactional(stateRef.current, nextWidgets, persistFn, recordHistory);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
+  );
+
+  const updateLayoutTransactionalHook = useCallback(
+    (
+      update: (current: WidgetConfig[]) => WidgetConfig[],
+      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        // Evaluate the update only when its turn reaches the queue, so rapid
+        // actions build on the latest committed layout rather than stale props.
+        const nextWidgets = update(deriveCanonicalLayout(stateRef.current.present));
+        const res = await commitLayoutTransactional(stateRef.current, nextWidgets, persistFn, true);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
   );
 
   const undoTransactionalHook = useCallback(
-    async (
-      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
-    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
-      const res = await undoLayoutTransactional(stateRef.current, persistFn);
-      if (res.nextState !== stateRef.current) {
-        stateRef.current = res.nextState;
-        setHistoryState(res.nextState);
-      }
-      return res;
-    },
-    [],
+    (persistFn: (canonical: WidgetConfig[]) => Promise<void>): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        const res = await undoLayoutTransactional(stateRef.current, persistFn);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
   );
 
   const redoTransactionalHook = useCallback(
-    async (
-      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
-    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
-      const res = await redoLayoutTransactional(stateRef.current, persistFn);
-      if (res.nextState !== stateRef.current) {
-        stateRef.current = res.nextState;
-        setHistoryState(res.nextState);
-      }
-      return res;
-    },
-    [],
+    (persistFn: (canonical: WidgetConfig[]) => Promise<void>): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        const res = await redoLayoutTransactional(stateRef.current, persistFn);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
   );
 
   const restoreDefaultsTransactionalHook = useCallback(
-    async (
+    (
       defaults: WidgetConfig[],
       restoreFn: () => Promise<void>,
-    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
-      const res = await restoreDefaultsTransactional(stateRef.current, defaults, restoreFn);
-      if (res.nextState !== stateRef.current) {
-        stateRef.current = res.nextState;
-        setHistoryState(res.nextState);
-      }
-      return res;
-    },
-    [],
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        const res = await restoreDefaultsTransactional(stateRef.current, defaults, restoreFn);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
   );
 
   const loadPersonalLayoutTransactionalHook = useCallback(
-    async (
+    (
       targetWidgets: WidgetConfig[],
       loadFn: () => Promise<void>,
-    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
-      const res = await loadCustomLayoutTransactional(stateRef.current, targetWidgets, loadFn);
-      if (res.nextState !== stateRef.current) {
-        stateRef.current = res.nextState;
-        setHistoryState(res.nextState);
-      }
-      return res;
-    },
-    [],
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> =>
+      enqueueOperation(async () => {
+        const res = await loadCustomLayoutTransactional(stateRef.current, targetWidgets, loadFn);
+        if (res.nextState !== stateRef.current) {
+          stateRef.current = res.nextState;
+          setHistoryState(res.nextState);
+        }
+        return res;
+      }),
+    [enqueueOperation],
   );
 
   return {
@@ -486,6 +525,7 @@ export function useLayoutHistory(
     captureSnapshot,
     restoreSnapshot,
     commitLayoutTransactional: commitLayoutTransactionalHook,
+    updateLayoutTransactional: updateLayoutTransactionalHook,
     undoTransactional: undoTransactionalHook,
     redoTransactional: redoTransactionalHook,
     restoreDefaultsTransactional: restoreDefaultsTransactionalHook,
