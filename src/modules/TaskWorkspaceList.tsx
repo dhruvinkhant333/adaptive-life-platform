@@ -3,12 +3,13 @@ import { Check, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTaskStore } from '../app/providers/services';
 import type { AppData } from '../app/types';
-import { TaskTagsSchema, type Project, type Task } from '../data/schemas';
+import { type Project, type Task } from '../data/schemas';
 import { Modal } from '../components/dialogs/Modal';
 import { DEFAULT_TASK_FILTERS, filterAndSortTasks, nextScheduledDate, setShowCompletedForContext, showCompletedForContext, type TaskFilters, type TaskSort, type TaskViewContext } from '../utils/planning';
 import { newId } from '../utils/id';
 import { calendarDaysBetween } from '../utils/planning';
 import { toDateKey } from '../utils/dates';
+import { parseTaskTags } from '../utils/taskTags';
 
 interface TaskWorkspaceListProps {
   tasks: Task[];
@@ -109,13 +110,13 @@ export function TaskWorkspaceList({ tasks, projects, data, notify, projectId, co
       </li>;
       })}</ul>
     </section>)}</div> : <div className="empty-state compact-empty"><div className="empty-icon"><Check /></div><h2>{tasks.length ? 'Nothing matches these filters' : 'No tasks here yet'}</h2><p>{tasks.length ? 'Adjust or clear filters to see other tasks.' : 'Add a task when you are ready. Subtasks stay part of their parent task.'}</p>{tasks.length > 0 ? <button className="button secondary" onClick={clearFilters}>Clear filters</button> : onQuickAdd && <button className="button primary" onClick={onQuickAdd}>Add a task</button>}</div>}
-    {taskState.lastRemoved && (projectId === undefined || taskState.lastRemoved.projectId === projectId) && <div className="undo-row"><span role="status">“{taskState.lastRemoved.title}” was deleted.</span><button className="text-button" onClick={() => void taskState.undoRemove().then(() => notify('Task restored.')).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be restored.'))}><RotateCcw size={14} /> Undo delete</button></div>}
+    {taskState.lastRemoved && (projectId === undefined || taskState.lastRemoved.task.projectId === projectId) && <div className="undo-row"><span role="status">“{taskState.lastRemoved.task.title}” was deleted.</span><button className="text-button" onClick={() => void taskState.undoRemove().then(async () => { await data.refreshTaskRelationships(); notify('Task restored.'); }).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be restored.'))}><RotateCcw size={14} /> Undo delete</button></div>}
     {editing && <TaskEditDialog task={editing} projects={projects} onClose={() => setEditing(null)} />}
     <Modal title="Delete task?" open={!!deleting} onClose={() => setDeleting(null)}>
       <div className="form-stack"><p>This will remove <b>{deleting?.title}</b> from this device. You can undo the deletion afterward.</p><div className="dialog-actions">
         <button className="button secondary" onClick={() => setDeleting(null)}>Cancel</button><button className="button danger" onClick={() => {
           if (!deleting) return;
-          void taskState.remove(deleting.id).then(() => { setDeleting(null); notify('Task deleted. You can undo this action.'); }).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be deleted.'));
+          void taskState.remove(deleting.id).then(async () => { await data.refreshTaskRelationships(); setDeleting(null); notify('Task deleted. You can undo this action.'); }).catch((e) => data.showError(e instanceof Error ? e.message : 'Task could not be deleted.'));
         }}>Delete task</button>
       </div></div>
     </Modal>
@@ -158,7 +159,7 @@ function TaskEditDialog({ task, projects, onClose }: { task: Task; projects: Pro
     try {
       await edit(task.id, {
         title: title.trim(), planningStatus, priority, category, dueDate: dueDate || null, startDate: startDate || null,
-        projectId: projectId || null, description, tags: TaskTagsSchema.parse(tags.trim() ? tags.split(',') : []),
+        projectId: projectId || null, description, tags: parseTaskTags(tags),
         subtasks: subtasks.filter((subtask) => subtask.title.trim()).map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
       });
       onClose();

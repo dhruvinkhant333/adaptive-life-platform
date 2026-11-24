@@ -29,6 +29,7 @@ export interface AppData {
   refreshHabits(): Promise<void>;
   refreshNotes(): Promise<void>;
   refreshAcademic(): Promise<void>;
+  refreshTaskRelationships(): Promise<void>;
   refreshAll(): Promise<void>;
   createHabit(input: HabitInput): Promise<void>;
   addHabit(name: string, frequency: Habit['frequency'], weeklyTarget: number): Promise<void>;

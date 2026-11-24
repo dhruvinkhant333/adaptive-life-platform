@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect } from 'react';
-import { X, Search, Plus, Trash2, Pin, CheckSquare, FileText, StickyNote, ClipboardCopy, Check } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { X, Search, Plus, Trash2, Pin, CheckSquare, StickyNote, ClipboardCopy, Check } from 'lucide-react';
 import type { NoteRecord, NoteType, WidgetConfig } from '../../../data/schemas';
+import { Modal } from '../../../components/dialogs/Modal';
 
 interface NotesLibraryModalProps {
   isOpen: boolean;
@@ -27,16 +28,6 @@ export function NotesLibraryModal({
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const attachedNoteIds = useMemo(() => {
     const set = new Set<string>();
@@ -74,50 +65,8 @@ export function NotesLibraryModal({
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-        backdropFilter: 'blur(3px)',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className="modal alp-library-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="library-modal-title"
-        style={{
-          maxHeight: '85vh',
-          display: 'flex',
-          flexDirection: 'column',
-          margin: '16px',
-        }}
-      >
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileText size={18} />
-            <h2 id="library-modal-title">Personal Notes & Checklists Library</h2>
-          </div>
-          <button
-            type="button"
-            className="alp-note-btn"
-            aria-label="Close notes library"
-            onClick={onClose}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minHeight: 0 }}>
+    <Modal title="Personal Notes & Checklists Library" open={isOpen} onClose={onClose} className="alp-library-modal">
+      <div className="alp-library-modal-content">
           {/* Quick Create Buttons */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             <button
@@ -333,8 +282,7 @@ export function NotesLibraryModal({
               })
             )}
           </div>
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 }
