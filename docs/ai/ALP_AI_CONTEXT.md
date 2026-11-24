@@ -64,15 +64,18 @@ The app stores data in browser IndexedDB using Dexie. It has repository interfac
 - src/themes/tokens.css: shared theme tokens.
 - src/tests/ and tests/e2e/: unit and browser regression coverage.
 
-## Current delivery context — refresh before acting
+## Current delivery context — integrated baseline
 
-As of this snapshot, three relevant PRs were open and had successful CI runs:
+**Snapshot:** 2026-11-24. The initial CI, dashboard-editing, Focus-bridge and shared-agent-context stack is now merged into `main`.
 
-- **#21 — CI acceleration:** parallel lint/typecheck/unit/build, four browser shards, production-preview E2E, fast local checks and dependency automation. Run #51 passed.
-- **#20 — Dashboard v2 Phase 1A:** transactional layout history/Undo/Redo and persistence-failure rollback. Run #54 passed.
-- **#22 — Focus Bridge:** Today task → linked Focus → self-reported review → optional task completion. Run #53 passed.
+- **PR #21 — CI foundation:** parallel lint, typecheck, unit tests and build; four desktop/mobile Playwright shards; production-preview browser testing; fast local verification; Dependabot grouping. Merged as `581f0a69b1fe145f58fed6d0f1394ee750b6f1f4`.
+- **PR #23 — shared AI context:** this briefing, the Daily Productivity Experience roadmap, ChatGPT Project instructions/setup, Antigravity workspace rules and skills, plus the guarded global-instructions installer. Merged as `ca16ef827ad7118b05ffa310808a5775310c64e2`.
+- **PR #22 — Focus bridge:** Today task → linked Focus session → optional self-reported review → explicit task-completion action. Merged as `4e6b314684e5a2719f0d4cc4f47a1ad10ac5e278`.
+- **PR #20 — Dashboard Experience v2 Phase 1A:** editing toolbar, layout history, undo/redo, persistence rollback, and a serialized transaction queue so rapid edits build on the latest saved layout. Merged as `0f377cc66185727286b16856e071d97e748ce5c7`.
 
-PR #20 and #22 were stacked on the CI foundation in #21. The intended merge order is #21 first, then #20 and #22, after reviewing their current GitHub state. **They were not merged as of this snapshot.** Always refresh PR status and branch ancestry; never assume their code is already on main.
+The dashboard concurrency follow-up added regression coverage and passed CI run #60, including all four desktop/mobile browser shards and aggregate verification. Main-branch CI for the integrated stack must still be checked after each later merge; refresh the live GitHub Actions state rather than treating an older run as proof for a newer commit.
+
+All four PRs are closed and merged. Do not recreate these features in a new branch without inspecting the current main implementation first.
 
 ## Preferred delivery loop
 
