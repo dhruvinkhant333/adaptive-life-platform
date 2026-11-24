@@ -29,6 +29,19 @@ test.describe('Local date rollover stays current in active workspaces', () => {
 
     await page.getByRole('button', { name: /Operating Systems/ }).click();
     await expect(page).toHaveURL(new RegExp('learn/subjects/'));
+
+    await page.getByRole('button', { name: 'Add First Unit' }).click();
+    const unitDialog = page.getByRole('dialog', { name: 'Add Syllabus Unit' });
+    await unitDialog.getByLabel('Unit Title').fill('Memory Management');
+    await unitDialog.getByRole('button', { name: 'Add Unit' }).click();
+    await expect(unitDialog).not.toBeVisible();
+
+    await page.getByRole('button', { name: 'Add Topic to Unit 1', exact: true }).click();
+    const topicDialog = page.getByRole('dialog', { name: 'Add Syllabus Topic' });
+    await topicDialog.getByLabel('Topic Title / Concept').fill('Virtual Memory & Paging');
+    await topicDialog.getByRole('button', { name: 'Add Topic' }).click();
+    await expect(topicDialog).not.toBeVisible();
+
     await page.getByRole('tab', { name: /Assessments/ }).click();
     await page.getByRole('button', { name: 'New Assessment' }).first().click();
 
@@ -40,6 +53,9 @@ test.describe('Local date rollover stays current in active workspaces', () => {
 
     await page.getByRole('button', { name: 'Back to Learn overview' }).click();
     await expect(page).toHaveURL('/learn');
+    const radar = page.getByRole('region', { name: 'Revision radar' });
+    await expect(radar).toBeVisible();
+    await expect(radar.getByText('Virtual Memory & Paging')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Exam horizon' })).toHaveCount(0);
 
     // Dec 8 is 15 days away on Nov 23, then enters the 14-day horizon on Nov 24.
