@@ -3,6 +3,7 @@ import type { WidgetConfig } from '../data/schemas';
 import {
   areLayoutsEqual,
   cloneHistoryState,
+  createLayoutOperationQueue,
   commitLayoutTransactional,
   createInitialHistoryState,
   loadCustomLayoutTransactional,
@@ -35,6 +36,50 @@ describe('useLayoutHistory — Layout structural equality & history engine', () 
     { id: 'dailyPlan', type: 'dailyPlan', size: 'lg', grid: { x: 7, y: 0, w: 5, h: 8 }, options: {} },
     { id: 'focus', type: 'focus', size: 'md', grid: { x: 0, y: 4, w: 5, h: 4 }, options: {} },
   ];
+
+  describe('serialized layout operations', () => {
+    it('runs overlapping edits in order and lets each edit read the latest committed layout', async () => {
+      const enqueue = createLayoutOperationQueue();
+      let current = [...sampleLayoutA];
+      let releaseFirst!: () => void;
+      let markFirstStarted!: () => void;
+      const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
+      let secondStarted = false;
+
+      const first = enqueue(async () => {
+        markFirstStarted();
+        const next = [...current, sampleLayoutB[2]];
+        await firstGate;
+        current = next;
+      });
+      await firstStarted;
+
+      const second = enqueue(async () => {
+        secondStarted = true;
+        current = [...current, sampleLayoutC[2]];
+      });
+
+      expect(secondStarted).toBe(false);
+      expect(current.map((widget) => widget.id)).toEqual(['welcome', 'dailyPlan']);
+
+      releaseFirst();
+      await Promise.all([first, second]);
+
+      expect(current.map((widget) => widget.id)).toEqual(['welcome', 'dailyPlan', 'weekly', 'focus']);
+    });
+
+    it('continues processing queued operations after an earlier operation rejects', async () => {
+      const enqueue = createLayoutOperationQueue();
+      const first = enqueue(async () => { throw new Error('storage failed'); });
+      let secondRan = false;
+      const second = enqueue(async () => { secondRan = true; return 'recovered'; });
+
+      await expect(first).rejects.toThrow('storage failed');
+      await expect(second).resolves.toBe('recovered');
+      expect(secondRan).toBe(true);
+    });
+  });
 
   describe('areLayoutsEqual', () => {
     it('returns true for identical references', () => {
