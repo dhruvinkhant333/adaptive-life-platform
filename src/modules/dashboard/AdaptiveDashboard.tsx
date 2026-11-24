@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Play, Plus, RotateCcw, Sparkles, Target, X,
-  FileText,
+  ChevronRight, Clock3, Flame, Grip, GripVertical, Inbox, Minus, Play, Plus, Redo2, RotateCcw,
+  Save, Sparkles, Target, Undo2, X, FileText,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTaskStore } from '../../app/providers/services';
 import type { AppData } from '../../app/types';
 import { TaskInputSchema, type Task, type WidgetConfig } from '../../data/schemas';
-import { PRESET_LABELS } from '../../data/presets';
+import { PRESET_LABELS, defaultWidgets } from '../../data/presets';
 import { WIDGET_META } from '../../data/widgets';
 import { addWidget, availableWidgets, moveWidget, removeWidget, resizeWidget } from '../../features/customization/layoutOps';
+import { useLayoutHistory } from '../../features/customization/useLayoutHistory';
 import { useWidgetDrag } from '../../features/customization/useWidgetDrag';
 import { useWidgetResize } from '../../features/customization/useWidgetResize';
 import type { CalendarEntry, CalendarRangeResult } from '../../features/calendar';
@@ -64,6 +65,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [savingLayout, setSavingLayout] = useState(false);
   const [layoutName, setLayoutName] = useState('');
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  const libraryDetailsRef = useRef<HTMLDetailsElement | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -133,11 +135,32 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     [data.habitLogs, data.habitSchedules, data.habits, tasks, todayKey],
   );
 
-  const changeWidgets = async (widgets: WidgetConfig[]) => {
-    try { await data.setWidgets(deriveCanonicalLayout(widgets)); }
-    catch (error) { data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.'); }
+  const history = useLayoutHistory(data.widgets);
+
+  const preset = data.preferences.preset;
+  const prevPresetRef = useRef(preset);
+  useEffect(() => {
+    if (prevPresetRef.current !== preset) {
+      prevPresetRef.current = preset;
+      history.resetHistory(data.widgets);
+    }
+  }, [preset, data.widgets, history]);
+
+  const commitLayout = async (nextWidgets: WidgetConfig[], recordHistory = true) => {
+    const canonical = deriveCanonicalLayout(nextWidgets);
+    if (recordHistory) {
+      history.recordSnapshot(canonical);
+    }
+    try {
+      await data.setWidgets(canonical);
+    } catch (error) {
+      data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.');
+    }
   };
-  const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => { void changeWidgets(fn(data.widgets)); };
+  const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => {
+    const next = fn(data.widgets);
+    void commitLayout(next, true);
+  };
 
   const isResizingRef = useRef(false);
 
@@ -149,7 +172,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     cardProps,
   } = useWidgetDrag({
     widgets: normalizedWidgets,
-    onCommit: (next) => void changeWidgets(next),
+    onCommit: (next) => void commitLayout(next, true),
     enabled: editing && !isResizingRef.current,
     containerRef,
   });
@@ -163,10 +186,76 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     cancelResize,
   } = useWidgetResize({
     widgets: normalizedWidgets,
-    onCommit: (next) => void changeWidgets(next),
+    onCommit: (next) => void commitLayout(next, true),
     enabled: editing && !isDragging,
     containerRef,
   });
+
+  const handleUndo = async () => {
+    cancelResize();
+    const previous = history.undo();
+    if (previous) {
+      await commitLayout(previous, false);
+      notify('Layout change undone.');
+    }
+  };
+
+  const handleRedo = async () => {
+    cancelResize();
+    const next = history.redo();
+    if (next) {
+      await commitLayout(next, false);
+      notify('Layout change redone.');
+    }
+  };
+
+  const handleUndoRef = useRef(handleUndo);
+  handleUndoRef.current = handleUndo;
+  const handleRedoRef = useRef(handleRedo);
+  handleRedoRef.current = handleRedo;
+
+  const handleRestoreDefaults = async () => {
+    cancelResize();
+    try {
+      const defaults = defaultWidgets(data.preferences.preset);
+      history.recordSnapshot(defaults);
+      await data.restoreWidgets();
+      notify('Default dashboard layout restored.');
+    } catch (error) {
+      data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.');
+    }
+  };
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (isInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (e.shiftKey) {
+          if (history.canRedo) {
+            e.preventDefault();
+            void handleRedoRef.current();
+          }
+        } else {
+          if (history.canUndo) {
+            e.preventDefault();
+            void handleUndoRef.current();
+          }
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (history.canRedo) {
+          e.preventDefault();
+          void handleRedoRef.current();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing, history.canUndo, history.canRedo]);
 
   isResizingRef.current = isResizing || hasResizePreview;
 
@@ -196,8 +285,17 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     } catch (error) { data.showError(error instanceof Error ? error.message : 'Layout could not be saved.'); }
   };
   const loadCustom = async (id: string) => {
-    try { await data.loadPersonalLayout(id); notify('Personal layout loaded for this preset.'); }
-    catch (error) { data.showError(error instanceof Error ? error.message : 'Layout could not be loaded.'); }
+    const target = data.customLayouts.find((item) => item.id === id);
+    if (target) {
+      cancelResize();
+      history.recordSnapshot(target.widgets);
+      try {
+        await data.loadPersonalLayout(id);
+        notify('Personal layout loaded for this preset.');
+      } catch (error) {
+        data.showError(error instanceof Error ? error.message : 'Layout could not be loaded.');
+      }
+    }
   };
 
   const createInlineTask = async (event: FormEvent<HTMLFormElement>) => {
@@ -683,12 +781,126 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
             {Object.entries(PRESET_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <button className="button secondary alp-customize-button" onClick={() => setEditing((value) => !value)}><Grip size={15} /> {editing ? 'Done editing' : 'Edit dashboard'}</button>
+        {!editing && (
+          <button className="button secondary alp-customize-button" onClick={() => setEditing(true)}>
+            <Grip size={15} /> Edit dashboard
+          </button>
+        )}
       </div>
     </div>
 
+    {editing && (
+      <div className="alp-editor-toolbar" role="toolbar" aria-label="Dashboard editor">
+        <div className="alp-editor-toolbar-group main-group">
+          <button
+            type="button"
+            className="button primary alp-editor-done-btn"
+            onClick={() => setEditing(false)}
+          >
+            <Check size={14} /> Done editing
+          </button>
+
+          <span className="alp-toolbar-separator" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="button icon-button alp-toolbar-btn"
+            aria-label="Undo layout change"
+            title="Undo (Ctrl+Z)"
+            disabled={!history.canUndo}
+            onClick={() => void handleUndo()}
+          >
+            <Undo2 size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="button icon-button alp-toolbar-btn"
+            aria-label="Redo layout change"
+            title="Redo (Ctrl+Shift+Z)"
+            disabled={!history.canRedo}
+            onClick={() => void handleRedo()}
+          >
+            <Redo2 size={15} />
+          </button>
+        </div>
+
+        <div className="alp-editor-toolbar-group actions-group">
+          <button
+            type="button"
+            className="button secondary alp-toolbar-btn"
+            onClick={() => {
+              if (libraryDetailsRef.current) {
+                libraryDetailsRef.current.open = true;
+                libraryDetailsRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              }
+            }}
+          >
+            <Plus size={14} /> Add widgets
+          </button>
+
+          {savingLayout ? (
+            <form
+              className="save-layout-form alp-toolbar-save-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveCustom();
+              }}
+            >
+              <input
+                aria-label="Personal layout name"
+                value={layoutName}
+                onChange={(event) => setLayoutName(event.target.value)}
+                placeholder="Layout name"
+                required
+                autoFocus
+              />
+              <button type="submit" className="button primary">Save</button>
+              <button type="button" className="button secondary" onClick={() => setSavingLayout(false)}>Cancel</button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="button secondary alp-toolbar-btn"
+              onClick={() => setSavingLayout(true)}
+            >
+              <Save size={14} /> Save layout
+            </button>
+          )}
+
+          {data.customLayouts.length > 0 && (
+            <select
+              aria-label="Load personal layout"
+              defaultValue=""
+              className="alp-toolbar-select"
+              onChange={(event) => {
+                if (event.target.value) {
+                  cancelResize();
+                  void loadCustom(event.target.value);
+                  event.target.value = '';
+                }
+              }}
+            >
+              <option value="">Load saved layout…</option>
+              {data.customLayouts.map((layout) => (
+                <option key={layout.id} value={layout.id}>{layout.name}</option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            className="button secondary alp-toolbar-btn"
+            onClick={() => void handleRestoreDefaults()}
+          >
+            <RotateCcw size={14} /> Restore defaults
+          </button>
+        </div>
+      </div>
+    )}
+
     <div
-      className={`alp-dashboard-canvas alp-extra-widget-grid ${hasOptionalWidgets ? 'alp-extra-widgets' : ''}`}
+      className={`alp-dashboard-canvas alp-extra-widget-grid ${hasOptionalWidgets ? 'alp-extra-widgets' : ''} ${editing ? 'is-editing' : ''}`}
       ref={containerRef}
     >
       {displayedWidgets.map((widget, index) => {
@@ -823,7 +1035,12 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       ))}
     </div>
 
-    <details className="alp-additional-widgets" open={editing} onToggle={(event) => setEditing((event.currentTarget as HTMLDetailsElement).open)}>
+    <details
+      ref={libraryDetailsRef}
+      className="alp-additional-widgets"
+      open={editing}
+      onToggle={(event) => setEditing((event.currentTarget as HTMLDetailsElement).open)}
+    >
       <summary><span><Grip size={15} /> Additional dashboard widgets</span><span>{editing ? 'Close customization' : 'Optional information panels'}</span></summary>
       <div className="alp-widget-editor">
         <div className="editor-title">
@@ -836,73 +1053,101 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
             >
               <FileText size={14} /> Notes library ({data.notes.length})
             </button>
-            <button className="button secondary" onPointerDown={() => cancelResize()} onClick={(event) => { event.preventDefault(); cancelResize(); void data.restoreWidgets().catch((error: unknown) => data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.')); }}> <RotateCcw size={14} /> Restore defaults</button>
           </div>
         </div>
         <div className="widget-library" aria-label="Dashboard library">
-          <button
-            type="button"
-            className="library-item"
-            onClick={async () => {
-              try {
-                const newNote = await data.createNote({ type: 'quickNote', title: '', content: '' });
-                void change((current) => addWidget(current, 'quickNote', { options: { noteId: newNote.id } }));
-              } catch (e) {
-                data.showError(e instanceof Error ? e.message : 'Could not add note');
-              }
-            }}
-          >
-            <Plus size={15} />
-            <span>
-              <b>Quick Note</b>
-              <small>Plain text scratchpad</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="library-item"
-            onClick={async () => {
-              try {
-                const newNote = await data.createNote({ type: 'stickyNote', title: '', content: '', color: 'yellow' });
-                void change((current) => addWidget(current, 'stickyNote', { options: { noteId: newNote.id } }));
-              } catch (e) {
-                data.showError(e instanceof Error ? e.message : 'Could not add sticky note');
-              }
-            }}
-          >
-            <Plus size={15} />
-            <span>
-              <b>Sticky Note</b>
-              <small>Color-coded memo note</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="library-item"
-            onClick={async () => {
-              try {
-                const newNote = await data.createNote({ type: 'checklist', title: '' });
-                void change((current) => addWidget(current, 'checklist', { options: { noteId: newNote.id } }));
-              } catch (e) {
-                data.showError(e instanceof Error ? e.message : 'Could not add checklist');
-              }
-            }}
-          >
-            <Plus size={15} />
-            <span>
-              <b>Checklist</b>
-              <small>Independent scratchpad checklist</small>
-            </span>
-          </button>
-          {availableWidgets(data.widgets).map((type) => (
-            <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}>
-              <Plus size={15} />
-              <span>
-                <b>{WIDGET_META[type].title}</b>
-                <small>{WIDGET_META[type].description}</small>
-              </span>
-            </button>
-          ))}
+          <div className="widget-library-category">
+            <div className="widget-library-category-header">
+              <span className="library-category-title">Notes</span>
+            </div>
+            <div className="widget-library-items">
+              <button
+                type="button"
+                className="library-item"
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'quickNote', title: '', content: '' });
+                    change((current) => addWidget(current, 'quickNote', { options: { noteId: newNote.id } }));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Could not add note');
+                  }
+                }}
+              >
+                <Plus size={15} />
+                <span>
+                  <div className="library-item-header">
+                    <b>Quick Note</b>
+                    <span className="library-category-badge">Notes</span>
+                  </div>
+                  <small>Plain text scratchpad</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="library-item"
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'stickyNote', title: '', content: '', color: 'yellow' });
+                    change((current) => addWidget(current, 'stickyNote', { options: { noteId: newNote.id } }));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Could not add sticky note');
+                  }
+                }}
+              >
+                <Plus size={15} />
+                <span>
+                  <div className="library-item-header">
+                    <b>Sticky Note</b>
+                    <span className="library-category-badge">Notes</span>
+                  </div>
+                  <small>Color-coded memo note</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="library-item"
+                onClick={async () => {
+                  try {
+                    const newNote = await data.createNote({ type: 'checklist', title: '' });
+                    change((current) => addWidget(current, 'checklist', { options: { noteId: newNote.id } }));
+                  } catch (e) {
+                    data.showError(e instanceof Error ? e.message : 'Could not add checklist');
+                  }
+                }}
+              >
+                <Plus size={15} />
+                <span>
+                  <div className="library-item-header">
+                    <b>Checklist</b>
+                    <span className="library-category-badge">Notes</span>
+                  </div>
+                  <small>Independent scratchpad checklist</small>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {availableWidgets(data.widgets).length > 0 && (
+            <div className="widget-library-category">
+              <div className="widget-library-category-header">
+                <span className="library-category-title">Available Widgets</span>
+              </div>
+              <div className="widget-library-items">
+                {availableWidgets(data.widgets).map((type) => (
+                  <button key={type} className="library-item" onClick={() => change((current) => addWidget(current, type))}>
+                    <Plus size={15} />
+                    <span>
+                      <div className="library-item-header">
+                        <b>{WIDGET_META[type].title}</b>
+                        <span className="library-category-badge">{WIDGET_META[type].category}</span>
+                      </div>
+                      <small>{WIDGET_META[type].description}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {availableWidgets(data.widgets).length === 0 && (
             <p className="muted-copy">All optional system widgets are in your layout.</p>
           )}
