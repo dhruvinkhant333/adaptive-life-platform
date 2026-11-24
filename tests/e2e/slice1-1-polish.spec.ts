@@ -67,13 +67,20 @@ test('calendar toolbar is consolidated and selected day details update on date c
   const selectedDetails = page.locator('.calendar-selected-day');
   await expect(selectedDetails).toBeVisible();
 
-  const firstDay = page.locator('[role="cell"][data-date]').first();
-  const targetDate = await firstDay.getAttribute('data-date');
-  expect(targetDate).toBeTruthy();
+  const currentDate = new URL(page.url()).searchParams.get('date');
+  expect(currentDate).toBeTruthy();
+  const [year, month, currentDay] = currentDate!.split('-').map(Number);
+  const targetDay = currentDay === 15 ? 16 : 15;
+  const targetDate = `${year}-${String(month).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+  const selectedHeading = selectedDetails.locator('h2');
+  const previousHeading = await selectedHeading.textContent();
+  const targetCell = page.locator(`[role="cell"][data-date="${targetDate}"]`);
+  await expect(targetCell).toBeVisible();
 
-  await firstDay.click();
-  await expect(firstDay).toHaveClass(/calendar-day-selected/);
+  await targetCell.click();
   await expect(page).toHaveURL(new RegExp(`date=${targetDate}`));
+  await expect(selectedHeading).not.toHaveText(previousHeading ?? '');
+  await expect(targetCell).toHaveClass(/calendar-day-selected/);
 });
 
 test('focus empty state does not stretch to timer height', async ({ page }) => {
