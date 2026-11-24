@@ -67,6 +67,8 @@ Academic, progress/reflection, community, progression, and integrations screens 
 - [Migration from v0.1](./docs/MIGRATION_FROM_V0.1.md)
 - [Known limitations and next steps](./docs/KNOWN_LIMITATIONS.md)
 - [Testing](./docs/testing.md)
+- [AI context and agent setup](./docs/ai/README.md)
+- [Daily Productivity Experience roadmap](./docs/product/DAILY_PRODUCTIVITY_EXPERIENCE.md)
 - [Release checklist](./docs/release-checklist.md)
 - [Contributing](./CONTRIBUTING.md)
 - [Changelog](./CHANGELOG.md)
