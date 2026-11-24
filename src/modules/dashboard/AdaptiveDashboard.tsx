@@ -45,9 +45,13 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [monthCursor, setMonthCursor] = useState(() => new Date(dateAtNoon(todayKey).getFullYear(), dateAtNoon(todayKey).getMonth(), 1));
   const selectedDateFollowsTodayRef = useRef(true);
+  const previousTodayKeyRef = useRef(todayKey);
 
   useEffect(() => {
+    if (previousTodayKeyRef.current === todayKey) return;
+    previousTodayKeyRef.current = todayKey;
     if (!selectedDateFollowsTodayRef.current) return;
+
     const currentDate = dateAtNoon(todayKey);
     setSelectedDate(todayKey);
     setMonthCursor(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1));
