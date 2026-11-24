@@ -164,9 +164,23 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       return false;
     }
   };
+  const updateLayout = async (update: (widgets: WidgetConfig[]) => WidgetConfig[]): Promise<boolean> => {
+    try {
+      const res = await history.updateLayoutTransactional(
+        update,
+        (canonical) => data.setWidgets(canonical),
+      );
+      if (!res.success && res.error) {
+        data.showError(res.error instanceof Error ? res.error.message : 'Dashboard layout could not be saved.');
+      }
+      return res.success;
+    } catch (error) {
+      data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.');
+      return false;
+    }
+  };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => {
-    const next = fn(data.widgets);
-    void commitLayout(next, true);
+    void updateLayout(fn);
   };
 
   const isResizingRef = useRef(false);
