@@ -165,6 +165,59 @@ test.describe('Dashboard Experience V2: Phase 1A — Editing Experience Foundati
     await expect(page.locator('#widget-projectOverview')).toBeVisible();
   });
 
+  test('transactional rollback on persistence failure preserves history and suppresses success notifications', async ({ page }) => {
+    await page.getByRole('button', { name: 'Edit dashboard' }).click();
+    const toolbar = page.getByRole('toolbar', { name: 'Dashboard editor' });
+    const undoBtn = toolbar.getByRole('button', { name: 'Undo layout change' });
+
+    // 1. Add Project overview successfully
+    const library = page.locator('.widget-library');
+    await library.getByRole('button', { name: /Project overview/ }).click();
+    const projectWidget = page.locator('#widget-projectOverview');
+    await expect(projectWidget).toBeVisible();
+    await expect(undoBtn).toBeEnabled();
+
+    // 2. Inject failure on layout persistence in browser
+    await page.evaluate(() => {
+      const origPut = IDBObjectStore.prototype.put;
+      (window as unknown as { __origPut: typeof origPut }).__origPut = origPut;
+      IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+        if (this.name === 'layouts') {
+          throw new DOMException('Simulated storage quota exceeded', 'QuotaExceededError');
+        }
+        return origPut.call(this, value, key);
+      };
+    });
+
+    // 3. Attempt to Undo with failing persistence
+    await undoBtn.click();
+
+    // 4. Verification: Error banner appears, NO success toast appears
+    await expect(page.locator('.error-banner')).toBeVisible();
+    await expect(page.locator('.error-banner')).toContainText('Simulated storage quota exceeded');
+    await expect(page.locator('.toast')).toHaveCount(0);
+
+    // 5. History and canvas preserved: Undo is STILL enabled (not consumed!), widget is still present
+    await expect(undoBtn).toBeEnabled();
+    await expect(projectWidget).toBeVisible();
+
+    // 6. Restore normal persistence
+    await page.evaluate(() => {
+      const orig = (window as unknown as { __origPut?: typeof IDBObjectStore.prototype.put }).__origPut;
+      if (orig) {
+        IDBObjectStore.prototype.put = orig;
+      }
+    });
+
+    // 7. Retry Undo now that persistence works
+    await undoBtn.click();
+
+    // 8. Undo succeeds: Toast appears, widget removed, undo button disabled
+    await expect(page.locator('.toast')).toContainText('Layout change undone.');
+    await expect(projectWidget).toHaveCount(0);
+    await expect(undoBtn).toBeDisabled();
+  });
+
   test('light and dark theme contrast and responsiveness at 375px', async ({ page }) => {
     // Test at mobile width
     await page.setViewportSize({ width: 375, height: 667 });

@@ -52,6 +52,18 @@ export interface LayoutHistoryState {
   maxHistory: number;
 }
 
+/**
+ * Creates a deep, structurally isolated clone of history state.
+ */
+export function cloneHistoryState(state: LayoutHistoryState): LayoutHistoryState {
+  return {
+    past: state.past.map((layout) => deriveCanonicalLayout(layout)),
+    present: deriveCanonicalLayout(state.present),
+    future: state.future.map((layout) => deriveCanonicalLayout(layout)),
+    maxHistory: state.maxHistory,
+  };
+}
+
 export function createInitialHistoryState(
   initialWidgets: WidgetConfig[],
   maxHistory = DEFAULT_MAX_HISTORY,
@@ -84,6 +96,22 @@ export function recordHistorySnapshot(
     present: canonical,
     future: [], // New user action clears redo future
   };
+}
+
+/**
+ * Peeks at the layout that would be restored on undo without mutating history state.
+ */
+export function peekUndoState(state: LayoutHistoryState): WidgetConfig[] | null {
+  if (state.past.length === 0) return null;
+  return state.past[state.past.length - 1];
+}
+
+/**
+ * Peeks at the layout that would be restored on redo without mutating history state.
+ */
+export function peekRedoState(state: LayoutHistoryState): WidgetConfig[] | null {
+  if (state.future.length === 0) return null;
+  return state.future[0];
 }
 
 export function undoHistoryState(
@@ -142,6 +170,127 @@ export function resetHistoryState(
   };
 }
 
+export interface LayoutTransactionResult<T = void> {
+  success: boolean;
+  nextState: LayoutHistoryState;
+  data?: T;
+  error?: unknown;
+}
+
+/**
+ * Atomically commits a layout change: attempts persistence first.
+ * If persistence succeeds, advances history.
+ * If persistence rejects, rolls back and leaves history completely unchanged.
+ */
+export async function commitLayoutTransactional(
+  currentState: LayoutHistoryState,
+  nextWidgets: WidgetConfig[],
+  persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+  recordHistory = true,
+): Promise<LayoutTransactionResult<WidgetConfig[]>> {
+  const canonical = deriveCanonicalLayout(nextWidgets);
+  if (areLayoutsEqual(currentState.present, canonical)) {
+    return { success: true, nextState: currentState, data: canonical };
+  }
+
+  const savepoint = cloneHistoryState(currentState);
+  try {
+    await persistFn(canonical);
+    const nextState = recordHistory ? recordHistorySnapshot(currentState, canonical) : currentState;
+    return { success: true, nextState, data: canonical };
+  } catch (error) {
+    return { success: false, nextState: savepoint, error };
+  }
+}
+
+/**
+ * Atomically executes undo: looks up previous layout, attempts persistence first.
+ * If persistence succeeds, advances history.
+ * If persistence rejects, rolls back and preserves exact previous history.
+ */
+export async function undoLayoutTransactional(
+  currentState: LayoutHistoryState,
+  persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+): Promise<LayoutTransactionResult<WidgetConfig[]>> {
+  const targetLayout = peekUndoState(currentState);
+  if (!targetLayout) {
+    return { success: false, nextState: currentState };
+  }
+
+  const savepoint = cloneHistoryState(currentState);
+  try {
+    await persistFn(targetLayout);
+    const { nextState } = undoHistoryState(currentState);
+    return { success: true, nextState, data: targetLayout };
+  } catch (error) {
+    return { success: false, nextState: savepoint, error };
+  }
+}
+
+/**
+ * Atomically executes redo: looks up next layout, attempts persistence first.
+ * If persistence succeeds, advances history.
+ * If persistence rejects, rolls back and preserves exact previous history.
+ */
+export async function redoLayoutTransactional(
+  currentState: LayoutHistoryState,
+  persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+): Promise<LayoutTransactionResult<WidgetConfig[]>> {
+  const targetLayout = peekRedoState(currentState);
+  if (!targetLayout) {
+    return { success: false, nextState: currentState };
+  }
+
+  const savepoint = cloneHistoryState(currentState);
+  try {
+    await persistFn(targetLayout);
+    const { nextState } = redoHistoryState(currentState);
+    return { success: true, nextState, data: targetLayout };
+  } catch (error) {
+    return { success: false, nextState: savepoint, error };
+  }
+}
+
+/**
+ * Atomically restores preset default layout: calls restoreFn first.
+ * If restoreFn succeeds, records defaults into history.
+ * If restoreFn rejects, preserves exact previous history.
+ */
+export async function restoreDefaultsTransactional(
+  currentState: LayoutHistoryState,
+  defaults: WidgetConfig[],
+  restoreFn: () => Promise<void>,
+): Promise<LayoutTransactionResult<WidgetConfig[]>> {
+  const savepoint = cloneHistoryState(currentState);
+  try {
+    await restoreFn();
+    const nextState = recordHistorySnapshot(currentState, defaults);
+    return { success: true, nextState, data: defaults };
+  } catch (error) {
+    return { success: false, nextState: savepoint, error };
+  }
+}
+
+/**
+ * Atomically loads personal layout: calls loadFn first.
+ * If loadFn succeeds, records target layout into history.
+ * If loadFn rejects, preserves exact previous history.
+ */
+export async function loadCustomLayoutTransactional(
+  currentState: LayoutHistoryState,
+  targetWidgets: WidgetConfig[],
+  loadFn: () => Promise<void>,
+): Promise<LayoutTransactionResult<WidgetConfig[]>> {
+  const savepoint = cloneHistoryState(currentState);
+  try {
+    await loadFn();
+    const nextState = recordHistorySnapshot(currentState, targetWidgets);
+    return { success: true, nextState, data: targetWidgets };
+  } catch (error) {
+    return { success: false, nextState: savepoint, error };
+  }
+}
+
 export interface UseLayoutHistoryOptions {
   maxHistory?: number;
 }
@@ -149,10 +298,33 @@ export interface UseLayoutHistoryOptions {
 export interface UseLayoutHistoryResult {
   canUndo: boolean;
   canRedo: boolean;
+  peekUndo: () => WidgetConfig[] | null;
+  peekRedo: () => WidgetConfig[] | null;
   undo: () => WidgetConfig[] | null;
   redo: () => WidgetConfig[] | null;
   recordSnapshot: (widgets: WidgetConfig[]) => void;
   resetHistory: (widgets: WidgetConfig[]) => void;
+  captureSnapshot: () => LayoutHistoryState;
+  restoreSnapshot: (state: LayoutHistoryState) => void;
+  commitLayoutTransactional: (
+    nextWidgets: WidgetConfig[],
+    persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+    recordHistory?: boolean,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
+  undoTransactional: (
+    persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
+  redoTransactional: (
+    persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
+  restoreDefaultsTransactional: (
+    defaults: WidgetConfig[],
+    restoreFn: () => Promise<void>,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
+  loadPersonalLayoutTransactional: (
+    targetWidgets: WidgetConfig[],
+    loadFn: () => Promise<void>,
+  ) => Promise<LayoutTransactionResult<WidgetConfig[]>>;
   historyLength: number;
   currentIndex: number;
   present: WidgetConfig[];
@@ -177,6 +349,14 @@ export function useLayoutHistory(
       }
     }
   }, [initialWidgets]);
+
+  const peekUndo = useCallback((): WidgetConfig[] | null => {
+    return peekUndoState(stateRef.current);
+  }, []);
+
+  const peekRedo = useCallback((): WidgetConfig[] | null => {
+    return peekRedoState(stateRef.current);
+  }, []);
 
   const recordSnapshot = useCallback((widgets: WidgetConfig[]) => {
     const nextState = recordHistorySnapshot(stateRef.current, widgets);
@@ -210,13 +390,106 @@ export function useLayoutHistory(
     setHistoryState(nextState);
   }, []);
 
+  const captureSnapshot = useCallback((): LayoutHistoryState => {
+    return cloneHistoryState(stateRef.current);
+  }, []);
+
+  const restoreSnapshot = useCallback((targetState: LayoutHistoryState) => {
+    const cloned = cloneHistoryState(targetState);
+    stateRef.current = cloned;
+    setHistoryState(cloned);
+  }, []);
+
+  const commitLayoutTransactionalHook = useCallback(
+    async (
+      nextWidgets: WidgetConfig[],
+      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+      recordHistory = true,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
+      const res = await commitLayoutTransactional(stateRef.current, nextWidgets, persistFn, recordHistory);
+      if (res.nextState !== stateRef.current) {
+        stateRef.current = res.nextState;
+        setHistoryState(res.nextState);
+      }
+      return res;
+    },
+    [],
+  );
+
+  const undoTransactionalHook = useCallback(
+    async (
+      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
+      const res = await undoLayoutTransactional(stateRef.current, persistFn);
+      if (res.nextState !== stateRef.current) {
+        stateRef.current = res.nextState;
+        setHistoryState(res.nextState);
+      }
+      return res;
+    },
+    [],
+  );
+
+  const redoTransactionalHook = useCallback(
+    async (
+      persistFn: (canonical: WidgetConfig[]) => Promise<void>,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
+      const res = await redoLayoutTransactional(stateRef.current, persistFn);
+      if (res.nextState !== stateRef.current) {
+        stateRef.current = res.nextState;
+        setHistoryState(res.nextState);
+      }
+      return res;
+    },
+    [],
+  );
+
+  const restoreDefaultsTransactionalHook = useCallback(
+    async (
+      defaults: WidgetConfig[],
+      restoreFn: () => Promise<void>,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
+      const res = await restoreDefaultsTransactional(stateRef.current, defaults, restoreFn);
+      if (res.nextState !== stateRef.current) {
+        stateRef.current = res.nextState;
+        setHistoryState(res.nextState);
+      }
+      return res;
+    },
+    [],
+  );
+
+  const loadPersonalLayoutTransactionalHook = useCallback(
+    async (
+      targetWidgets: WidgetConfig[],
+      loadFn: () => Promise<void>,
+    ): Promise<LayoutTransactionResult<WidgetConfig[]>> => {
+      const res = await loadCustomLayoutTransactional(stateRef.current, targetWidgets, loadFn);
+      if (res.nextState !== stateRef.current) {
+        stateRef.current = res.nextState;
+        setHistoryState(res.nextState);
+      }
+      return res;
+    },
+    [],
+  );
+
   return {
     canUndo: historyState.past.length > 0,
     canRedo: historyState.future.length > 0,
+    peekUndo,
+    peekRedo,
     undo,
     redo,
     recordSnapshot,
     resetHistory,
+    captureSnapshot,
+    restoreSnapshot,
+    commitLayoutTransactional: commitLayoutTransactionalHook,
+    undoTransactional: undoTransactionalHook,
+    redoTransactional: redoTransactionalHook,
+    restoreDefaultsTransactional: restoreDefaultsTransactionalHook,
+    loadPersonalLayoutTransactional: loadPersonalLayoutTransactionalHook,
     historyLength: historyState.past.length + 1 + historyState.future.length,
     currentIndex: historyState.past.length,
     present: historyState.present,

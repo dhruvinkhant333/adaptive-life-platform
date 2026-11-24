@@ -146,15 +146,22 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
     }
   }, [preset, data.widgets, history]);
 
-  const commitLayout = async (nextWidgets: WidgetConfig[], recordHistory = true) => {
-    const canonical = deriveCanonicalLayout(nextWidgets);
-    if (recordHistory) {
-      history.recordSnapshot(canonical);
-    }
+  const isCommittingRef = useRef(false);
+
+  const commitLayout = async (nextWidgets: WidgetConfig[], recordHistory = true): Promise<boolean> => {
     try {
-      await data.setWidgets(canonical);
+      const res = await history.commitLayoutTransactional(
+        nextWidgets,
+        (canonical) => data.setWidgets(canonical),
+        recordHistory,
+      );
+      if (!res.success && res.error) {
+        data.showError(res.error instanceof Error ? res.error.message : 'Dashboard layout could not be saved.');
+      }
+      return res.success;
     } catch (error) {
       data.showError(error instanceof Error ? error.message : 'Dashboard layout could not be saved.');
+      return false;
     }
   };
   const change = (fn: (widgets: WidgetConfig[]) => WidgetConfig[]) => {
@@ -192,20 +199,34 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   });
 
   const handleUndo = async () => {
+    if (isCommittingRef.current) return;
     cancelResize();
-    const previous = history.undo();
-    if (previous) {
-      await commitLayout(previous, false);
-      notify('Layout change undone.');
+    isCommittingRef.current = true;
+    try {
+      const res = await history.undoTransactional((layout) => data.setWidgets(layout));
+      if (res.success) {
+        notify('Layout change undone.');
+      } else if (res.error) {
+        data.showError(res.error instanceof Error ? res.error.message : 'Dashboard layout could not be saved.');
+      }
+    } finally {
+      isCommittingRef.current = false;
     }
   };
 
   const handleRedo = async () => {
+    if (isCommittingRef.current) return;
     cancelResize();
-    const next = history.redo();
-    if (next) {
-      await commitLayout(next, false);
-      notify('Layout change redone.');
+    isCommittingRef.current = true;
+    try {
+      const res = await history.redoTransactional((layout) => data.setWidgets(layout));
+      if (res.success) {
+        notify('Layout change redone.');
+      } else if (res.error) {
+        data.showError(res.error instanceof Error ? res.error.message : 'Dashboard layout could not be saved.');
+      }
+    } finally {
+      isCommittingRef.current = false;
     }
   };
 
@@ -215,14 +236,19 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   handleRedoRef.current = handleRedo;
 
   const handleRestoreDefaults = async () => {
+    if (isCommittingRef.current) return;
     cancelResize();
+    isCommittingRef.current = true;
     try {
       const defaults = defaultWidgets(data.preferences.preset);
-      history.recordSnapshot(defaults);
-      await data.restoreWidgets();
-      notify('Default dashboard layout restored.');
-    } catch (error) {
-      data.showError(error instanceof Error ? error.message : 'Defaults could not be restored.');
+      const res = await history.restoreDefaultsTransactional(defaults, () => data.restoreWidgets());
+      if (res.success) {
+        notify('Default dashboard layout restored.');
+      } else if (res.error) {
+        data.showError(res.error instanceof Error ? res.error.message : 'Defaults could not be restored.');
+      }
+    } finally {
+      isCommittingRef.current = false;
     }
   };
 
@@ -287,13 +313,18 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const loadCustom = async (id: string) => {
     const target = data.customLayouts.find((item) => item.id === id);
     if (target) {
+      if (isCommittingRef.current) return;
       cancelResize();
-      history.recordSnapshot(target.widgets);
+      isCommittingRef.current = true;
       try {
-        await data.loadPersonalLayout(id);
-        notify('Personal layout loaded for this preset.');
-      } catch (error) {
-        data.showError(error instanceof Error ? error.message : 'Layout could not be loaded.');
+        const res = await history.loadPersonalLayoutTransactional(target.widgets, () => data.loadPersonalLayout(id));
+        if (res.success) {
+          notify('Personal layout loaded for this preset.');
+        } else if (res.error) {
+          data.showError(res.error instanceof Error ? res.error.message : 'Layout could not be loaded.');
+        }
+      } finally {
+        isCommittingRef.current = false;
       }
     }
   };
