@@ -1064,6 +1064,167 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   position: relative;
 }
 
+/* Dashboard V2 Editing Toolbar */
+.alp-editor-toolbar {
+  position: sticky;
+  top: 12px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--raised));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--fg) 6%, transparent);
+  transition: all 0.2s ease;
+}
+
+.alp-editor-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alp-toolbar-separator {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.alp-toolbar-btn {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(9.5px * var(--font-scale));
+}
+
+.alp-editor-done-btn {
+  min-height: 32px;
+  font-weight: 650;
+}
+
+.alp-toolbar-select {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: calc(9px * var(--font-scale));
+}
+
+.alp-toolbar-save-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.alp-toolbar-save-form input {
+  min-height: 32px !important;
+  width: 140px;
+}
+
+/* Editing Canvas Guidelines & Card Accents */
+.alp-dashboard-canvas.is-editing {
+  border-radius: 14px;
+  outline: 1px dashed color-mix(in srgb, var(--accent) 30%, var(--line));
+  outline-offset: 4px;
+  transition: background 0.2s ease;
+}
+
+@media (min-width: 901px) {
+  .alp-dashboard-canvas.is-editing {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--line) 45%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--line) 35%, transparent) 1px, transparent 1px);
+    background-size: calc((100% - 11 * 12px) / 12 + 12px) 60px;
+  }
+}
+
+.alp-dashboard-canvas.is-editing .widget-card {
+  outline: 1px dashed color-mix(in srgb, var(--accent) 30%, var(--line));
+  outline-offset: -1px;
+  transition: outline-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.alp-dashboard-canvas.is-editing .widget-card:hover {
+  outline-color: var(--accent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+/* Categorized Widget Library */
+.widget-library-category {
+  margin-bottom: 14px;
+}
+
+.widget-library-category:last-child {
+  margin-bottom: 0;
+}
+
+.widget-library-category-header {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+}
+
+.library-category-title {
+  font-size: calc(9px * var(--font-scale));
+  font-weight: 750;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.widget-library-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.library-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.library-category-badge {
+  font-size: calc(7.5px * var(--font-scale));
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .alp-editor-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .alp-editor-toolbar-group {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .alp-toolbar-save-form input {
+    width: 110px;
+  }
+}
+
 .widget-card:has(.alp-greeting-card),
 .widget-card:has(.alp-daily-plan),
 .widget-card:has(.alp-daily-plan-container),
