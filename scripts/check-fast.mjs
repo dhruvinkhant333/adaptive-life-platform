@@ -10,7 +10,8 @@ const checks = [
 
 function runCheck({ name, args }) {
   return new Promise((resolve) => {
-    console.log(`\\n▶ ${name}: npm ${args.join(' ')}\\n`);
+    console.log('');
+    console.log(`▶ ${name}: npm ${args.join(' ')}`);
     const child = spawn(npmCommand, args, {
       stdio: 'inherit',
       shell: process.platform === 'win32',
@@ -24,7 +25,8 @@ function runCheck({ name, args }) {
 
     child.once('exit', (code, signal) => {
       const success = code === 0;
-      console.log(`\\n${success ? '✔' : '✖'} ${name}: ${success ? 'passed' : `failed (code ${code ?? signal})`}`);
+      console.log('');
+      console.log(`${success ? '✔' : '✖'} ${name}: ${success ? 'passed' : `failed (code ${code ?? signal})`}`);
       resolve({ name, success });
     });
   });
@@ -33,14 +35,17 @@ function runCheck({ name, args }) {
 const results = await Promise.all(checks.map(runCheck));
 const failed = results.filter((result) => !result.success);
 
-console.log('\\nFast verification summary:');
+console.log('');
+console.log('Fast verification summary:');
 for (const result of results) {
   console.log(`- ${result.success ? 'PASS' : 'FAIL'}: ${result.name}`);
 }
 
 if (failed.length > 0) {
-  console.error(`\\n${failed.length} fast check(s) failed.`);
+  console.error('');
+  console.error(`${failed.length} fast check(s) failed.`);
   process.exitCode = 1;
 } else {
-  console.log('\\nAll fast checks passed. Run the relevant feature browser tests before publishing UI changes.');
+  console.log('');
+  console.log('All fast checks passed. Run the relevant feature browser tests before publishing UI changes.');
 }
