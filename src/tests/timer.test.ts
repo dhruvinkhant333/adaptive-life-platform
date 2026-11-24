@@ -41,6 +41,26 @@ describe('focus timer', () => {
     expect(reviewed.completedAt).toBe(completed.completedAt);
     expect(remainingMs(reviewed, 10_000 + 30 * MIN)).toBe(0);
   });
+  it('persists a self-reported reflection across repository reload', async () => {
+    const name = `timer-review-${Math.random()}`;
+    const db = new AppDB(name);
+    const repos = createRepositories(db);
+    const completed = settle(createSession(25 * MIN, 1_000, 'task-review'), 1_000 + 25 * MIN);
+    await repos.focus.save(completed);
+    await repos.focus.save(confirmFocus(completed, false));
+    db.close();
+
+    const restored = await createRepositories(new AppDB(name)).focus.listCompleted();
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({
+      id: completed.id,
+      linkedTaskId: 'task-review',
+      confirmedFocus: false,
+      durationMs: completed.durationMs,
+      startedAt: completed.startedAt,
+      completedAt: completed.completedAt,
+    });
+  });
   it('recovers a paused session without losing its frozen time', async () => {
     const name = `timer-${Math.random()}`;
     const db = new AppDB(name);
