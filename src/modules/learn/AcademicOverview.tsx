@@ -20,7 +20,7 @@ import type {
   SubjectInput,
   SyllabusTopic,
 } from '../../data/schemas';
-import { addDays, toDateKey } from '../../utils/dates';
+import { addDays } from '../../utils/dates';
 import { AcademicProfileDialog } from './AcademicProfileDialog';
 import { SubjectDialog } from './SubjectDialog';
 import { StudyBlockDialog } from './StudyBlockDialog';
@@ -108,11 +108,11 @@ export function AcademicOverview({
   const {
     recommendations,
     assessments,
+    todayKey,
     createStudyBlock,
     refresh: refreshPlanner,
   } = useStudyPlanner();
 
-  const todayKey = useMemo(() => toDateKey(new Date()), []);
 
   const examHorizon = useMemo(() => {
     const horizonEnd = addDays(todayKey, 14);

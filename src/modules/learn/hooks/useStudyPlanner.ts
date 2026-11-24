@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { repos } from '../../../app/providers/services';
 import type {
   AcademicAssessment,
@@ -8,7 +8,7 @@ import type {
   Subject,
   SyllabusTopic,
 } from '../../../data/schemas';
-import { toDateKey } from '../../../utils/dates';
+import { useTodayKey } from '../../../hooks/useTodayKey';
 import {
   deriveRevisionRecommendations,
 } from '../utils/revisionEngine';
@@ -24,10 +24,12 @@ export function useStudyPlanner(subjectId?: string) {
   const [studyBlocks, setStudyBlocks] = useState<StudyPlanBlock[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const todayKey = useMemo(() => toDateKey(new Date()), []);
+  const todayKey = useTodayKey();
 
   const refresh = useCallback(async () => {
+    const requestSeq = ++requestSeqRef.current;
     try {
       setLoading(true);
       setError(null);
@@ -36,10 +38,7 @@ export function useStudyPlanner(subjectId?: string) {
         repos.academic.listAssessments(subjectId),
         repos.academic.listStudyBlocks(subjectId),
       ]);
-
-      setSubjects(fetchedSubjects);
-      setAssessments(fetchedAssessments);
-      setStudyBlocks(fetchedBlocks);
+      if (requestSeq !== requestSeqRef.current) return;
 
       // Fetch topics for relevant subjects
       const activeSubjects = subjectId
@@ -49,16 +48,26 @@ export function useStudyPlanner(subjectId?: string) {
       const topicLists = await Promise.all(
         activeSubjects.map((s) => repos.academic.listTopicsForSubject(s.id)),
       );
+      if (requestSeq !== requestSeqRef.current) return;
+
+      setSubjects(fetchedSubjects);
+      setAssessments(fetchedAssessments);
+      setStudyBlocks(fetchedBlocks);
       setTopics(topicLists.flat());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load study planner data');
+      if (requestSeq === requestSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load study planner data');
+      }
     } finally {
-      setLoading(false);
+      if (requestSeq === requestSeqRef.current) setLoading(false);
     }
   }, [subjectId]);
 
   useEffect(() => {
     void refresh();
+    return () => {
+      requestSeqRef.current += 1;
+    };
   }, [refresh]);
 
   const recommendations = useMemo(() => {
@@ -120,6 +129,7 @@ export function useStudyPlanner(subjectId?: string) {
     assessments,
     studyBlocks,
     recommendations,
+    todayKey,
     workloadToday,
     getWorkloadForDate,
     loading,

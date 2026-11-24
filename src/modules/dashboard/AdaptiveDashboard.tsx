@@ -18,6 +18,7 @@ import type { StudyPlanBlockCalendarEntry } from '../../features/calendar/types'
 import { addDays, monthGridStartKey, toDateKey, weekStartDateKey } from '../../utils/dates';
 import { setShowCompletedForContext, showCompletedForContext } from '../../utils/planning';
 import { remainingMs } from '../../utils/timer';
+import { useTodayKey } from '../../hooks/useTodayKey';
 import { habitScheduleForDate, habitScheduleSummary, weeklyProgress } from '../../utils/habits';
 import { deriveDashboardMetrics, focusForDate, resolveFocusTasks, toggleFocusTask } from '../../utils/dashboardMetrics';
 import { deriveCanonicalLayout, deriveDisplayLayout, findVacantGridSlots } from '../../utils/layoutEngine';
@@ -39,10 +40,22 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   const addTask = useTaskStore((state) => state.add);
   const toggleTask = useTaskStore((state) => state.toggle);
   const navigate = useNavigate();
-  const todayKey = toDateKey();
+  const todayKey = useTodayKey();
   const showCompleted = showCompletedForContext(data.preferences, 'today');
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [monthCursor, setMonthCursor] = useState(() => new Date(dateAtNoon(todayKey).getFullYear(), dateAtNoon(todayKey).getMonth(), 1));
+  const selectedDateFollowsTodayRef = useRef(true);
+  const previousTodayKeyRef = useRef(todayKey);
+
+  useEffect(() => {
+    if (previousTodayKeyRef.current === todayKey) return;
+    previousTodayKeyRef.current = todayKey;
+    if (!selectedDateFollowsTodayRef.current) return;
+
+    const currentDate = dateAtNoon(todayKey);
+    setSelectedDate(todayKey);
+    setMonthCursor(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1));
+  }, [todayKey]);
   const [calendarData, setCalendarData] = useState<CalendarRangeResult | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [draft, setDraft] = useState('');
@@ -206,6 +219,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
       await addTask(parsed.data);
       setDraft('');
       if (dueDate) {
+        selectedDateFollowsTodayRef.current = dueDate === todayKey;
         setSelectedDate(dueDate);
         const scheduled = dateAtNoon(dueDate);
         setMonthCursor(new Date(scheduled.getFullYear(), scheduled.getMonth(), 1));
@@ -215,6 +229,7 @@ export function Dashboard({ data, onQuickAdd, notify }: DashboardProps) {
   };
 
   const selectDate = (date: string) => {
+    selectedDateFollowsTodayRef.current = date === todayKey;
     setSelectedDate(date);
     const parsed = dateAtNoon(date);
     setMonthCursor(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
