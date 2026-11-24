@@ -365,13 +365,15 @@ export function FocusPage({ data }: { data: AppData }) {
   const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
   const toggleTask = useTaskStore((state) => state.toggle);
   const active = data.activeFocus;
-  const pendingReview = data.completedFocus.find((session) => session.confirmedFocus === null);
-  const followUpSession = pendingReview ?? data.completedFocus.find((session) =>
-    !!session.linkedTaskId && data.tasks.some((task) => task.id === session.linkedTaskId && task.status === 'open'),
-  );
-  const followUpTask = followUpSession?.linkedTaskId
-    ? data.tasks.find((task) => task.id === followUpSession.linkedTaskId && task.status === 'open')
+  // Review only the newest completed session. Older unreviewed sessions remain
+  // visible in history without creating a backlog of prompts on every visit.
+  const latestCompleted = !active ? data.completedFocus[0] : undefined;
+  const pendingReview = latestCompleted?.confirmedFocus === null ? latestCompleted : undefined;
+  const latestLinkedTask = latestCompleted?.linkedTaskId
+    ? data.tasks.find((task) => task.id === latestCompleted.linkedTaskId && task.status === 'open')
     : undefined;
+  const followUpSession = pendingReview ?? (latestLinkedTask ? latestCompleted : undefined);
+  const followUpTask = latestLinkedTask;
   useEffect(() => {
     if (active?.status !== 'running') return;
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
