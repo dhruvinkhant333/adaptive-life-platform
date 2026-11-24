@@ -59,6 +59,7 @@ export interface AppData {
   resumeFocus(): Promise<void>;
   resetFocus(): Promise<void>;
   finishFocusEarly(): Promise<void>;
+  reviewFocusSession(id: string, focused: boolean): Promise<void>;
   refreshFocus(): Promise<void>;
   showError(message: string): void;
   getCalendarRange(request: CalendarRangeRequest): Promise<CalendarRangeResult>;
