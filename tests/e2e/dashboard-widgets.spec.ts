@@ -97,10 +97,14 @@ test.describe('Dashboard optional widgets foundation (Slice 1.3 Phase A)', () =>
 
     // Verify Habit consistency moved before Project overview in DOM order
     const extraWidgets = page.locator('.alp-extra-widget-grid .widget-card');
-    const ids = await extraWidgets.evaluateAll((els) => els.map((el) => el.id));
-    const habitIdx = ids.indexOf('widget-habitConsistency');
-    const projectIdx = ids.indexOf('widget-projectOverview');
-    expect(habitIdx).toBeLessThan(projectIdx);
+    // Layout writes are serialized through the repository queue. Wait for the
+    // persisted state to flow back into the DOM before asserting visual order.
+    await expect.poll(async () => {
+      const ids = await extraWidgets.evaluateAll((els) => els.map((el) => el.id));
+      const habitIdx = ids.indexOf('widget-habitConsistency');
+      const projectIdx = ids.indexOf('widget-projectOverview');
+      return habitIdx >= 0 && projectIdx >= 0 && habitIdx < projectIdx;
+    }).toBe(true);
 
     // Remove Project overview
     await page.getByRole('button', { name: 'Remove Project overview' }).click();
