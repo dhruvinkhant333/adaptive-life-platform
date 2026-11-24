@@ -28,7 +28,7 @@ test.describe('Local date rollover stays current in active workspaces', () => {
     await expect(subjectDialog).not.toBeVisible();
 
     await page.getByRole('button', { name: /Operating Systems/ }).click();
-    await expect(page).toHaveURL(/\\/learn\\/subjects\\//);
+    await expect(page).toHaveURL(new RegExp('learn/subjects/'));
     await page.getByRole('tab', { name: /Assessments/ }).click();
     await page.getByRole('button', { name: 'New Assessment' }).first().click();
 
