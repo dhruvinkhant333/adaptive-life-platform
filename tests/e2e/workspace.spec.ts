@@ -284,9 +284,9 @@ test('Today keeps focus markers inside the same task list and shares them across
   await expect(page.getByRole('region', { name: 'Today’s Focus' })).toHaveCount(0);
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
     await expect(todayTasks.getByRole('link', { name: title })).toBeVisible();
-    const marker = todayTasks.getByRole('button', { name: `Mark ${title} as focus` });
+    const marker = todayTasks.getByRole('button', { name: `Add ${title} to today's Focus list` });
     await marker.click();
-    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from today's Focus list` })).toHaveAttribute('aria-pressed', 'true');
   }
 
   await page.getByLabel('Experience preset').selectOption('analyst');
@@ -294,10 +294,10 @@ test('Today keeps focus markers inside the same task list and shares them across
   const restoredTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
     await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
-    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from today's Focus list` })).toHaveAttribute('aria-pressed', 'true');
   }
-  await restoredTasks.getByRole('button', { name: 'Remove Focus A from focus' }).click();
-  await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
+  await restoredTasks.getByRole('button', { name: 'Remove Focus A from today's Focus list' }).click();
+  await expect(restoredTasks.getByRole('button', { name: 'Add Focus A to today's Focus list' })).toBeVisible();
 });
 
 test('non-today Focus controls cannot alter today’s existing marker', async ({ page }) => {
@@ -321,20 +321,20 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await addTask('Future task cannot be focused', dates.tomorrow);
 
   const todayRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
-  await todayRegion.getByRole('button', { name: 'Mark Today focus stays selected as focus', exact: true }).click();
-  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true });
+  await todayRegion.getByRole('button', { name: 'Add Today focus stays selected to today's Focus list', exact: true }).click();
+  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from today's Focus list', exact: true });
   await expect(todayMarker).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
   const otherDateRegion = page.getByRole('region', { name: 'Daily plan', exact: true });
   await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
-  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Mark Future task cannot be focused as focus', exact: true });
+  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Add Future task cannot be focused to today's Focus list', exact: true });
   await expect(disabledMarker).toBeDisabled();
   await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
   await disabledMarker.dispatchEvent('click');
 
   await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from today's Focus list', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
