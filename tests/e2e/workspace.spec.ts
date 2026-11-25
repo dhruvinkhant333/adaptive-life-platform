@@ -835,3 +835,31 @@ test('edit one queued future habit schedule without changing later schedule peri
   await expect(activeHabit.getByText(`Starts ${firstDate}: 4 check-ins per week`)).toBeVisible();
   await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
 });
+
+
+test('Focus supports custom whole-minute sessions from one minute through three hours', async ({ page }) => {
+  await page.goto('/focus');
+  const duration = page.getByRole('spinbutton', { name: 'Session length (minutes)' });
+  const start = page.getByRole('button', { name: 'Start focus' });
+
+  await expect(duration).toHaveValue('25');
+  await duration.fill('1');
+  await expect(page.locator('.focus-clock')).toHaveText('01:00');
+  await duration.fill('10');
+  await expect(page.locator('.focus-clock')).toHaveText('10:00');
+  await duration.fill('180');
+  await expect(page.locator('.focus-clock')).toHaveText('03:00:00');
+  await expect(start).toBeEnabled();
+
+  await duration.fill('0');
+  await expect(start).toBeDisabled();
+  await duration.fill('181');
+  await expect(start).toBeDisabled();
+
+  await duration.fill('180');
+  await start.click();
+  await expect(page.getByText('SESSION IN PROGRESS')).toBeVisible();
+  await expect(page.locator('.focus-clock')).toHaveText('03:00:00');
+  await page.getByRole('button', { name: 'End session' }).click();
+  await expect(page.getByText('READY WHEN YOU ARE')).toBeVisible();
+});
