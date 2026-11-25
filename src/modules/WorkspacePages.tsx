@@ -358,7 +358,9 @@ function ScheduleRuleFields({
 }
 
 export function FocusPage({ data }: { data: AppData }) {
-  const [duration, setDuration] = useState(25);
+  const [durationInput, setDurationInput] = useState('25');
+  const duration = Number(durationInput);
+  const validDuration = Number.isInteger(duration) && duration >= 1 && duration <= 180;
   const [linkedTaskId, setLinkedTaskId] = useState('');
   const [now, setNow] = useState(Date.now());
   const [reviewingSessionId, setReviewingSessionId] = useState<string | null>(null);
@@ -379,14 +381,20 @@ export function FocusPage({ data }: { data: AppData }) {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, [active?.status]);
-  const left = active ? remainingMs(active, now) : duration * 60_000;
+  const left = active ? remainingMs(active, now) : (validDuration ? duration : 0) * 60_000;
   const { refreshFocus, showError } = data;
   useEffect(() => {
     if (active?.status === 'running' && left === 0) {
       void refreshFocus().catch((e) => showError(e instanceof Error ? e.message : 'Timer session could not be completed.'));
     }
   }, [active?.status, left, refreshFocus, showError]);
-  const display = `${String(Math.floor(left / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
+  const totalSeconds = Math.max(0, Math.ceil(left / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const display = hours > 0
+    ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+    : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   const run = (action: () => Promise<void>) => { void action().catch((e) => data.showError(e instanceof Error ? e.message : 'Timer action failed.')); };
   const saveReflection = async (focused: boolean) => {
     if (!pendingReview) return;
@@ -421,11 +429,12 @@ export function FocusPage({ data }: { data: AppData }) {
       <div className="focus-clock" aria-live="off">{display}</div>
       <p className="focus-caption">{active ? `Started ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(active.startedAt)}` : 'Choose a duration and begin a quiet work session.'}</p>
       {!active && <div className="focus-setup">
-        <label className="duration-control">Session length<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{[15, 25, 45, 60, 90].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
+        <label className="duration-control" htmlFor="focus-session-length">Session length (minutes)<input id="focus-session-length" type="number" inputMode="numeric" min={1} max={180} step={1} value={durationInput} aria-describedby="focus-session-length-hint" onChange={(event) => setDurationInput(event.target.value)} /></label>
+        <small id="focus-session-length-hint" className="focus-duration-hint">Choose any whole number from 1 to 180 minutes (up to 3 hours).</small>
         <label className="duration-control">Link a task<select value={linkedTaskId} onChange={(event) => setLinkedTaskId(event.target.value)}><option value="">No linked task</option>{data.tasks.filter((task) => task.status === 'open').map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
       </div>}
       {active?.linkedTaskId && <p className="focus-linked-task">Working on: {data.tasks.find((task) => task.id === active.linkedTaskId)?.title ?? 'Linked task not found'}</p>}
-      <div className="focus-actions">{!active ? <button className="button primary" onClick={() => run(() => data.startFocus(duration, linkedTaskId || null))}><Clock3 size={17} /> Start focus</button> : <>
+      <div className="focus-actions">{!active ? <button className="button primary" disabled={!validDuration} onClick={() => run(() => data.startFocus(duration, linkedTaskId || null))}><Clock3 size={17} /> Start focus</button> : <>
         <button className="button primary" onClick={() => run(active.status === 'paused' ? data.resumeFocus : data.pauseFocus)}>{active.status === 'paused' ? 'Resume' : 'Pause'}</button>
         <button className="button secondary" onClick={() => run(data.finishFocusEarly)}>Finish early</button>
         <button className="button secondary" onClick={() => run(data.resetFocus)}>End session</button>
