@@ -1021,7 +1021,10 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   .alp-extra-widget-grid {
     grid-auto-rows: 48px;
   }
-  .alp-extra-widget-grid .widget-card {
+  .alp-extra-widget-grid .widget-card,
+  .alp-extra-widget-grid .widget-card.span-sm,
+  .alp-extra-widget-grid .widget-card.span-md,
+  .alp-extra-widget-grid .widget-card.span-lg {
     grid-column: var(--col-start, auto) / span var(--col-span, 6);
     grid-row: var(--row-start, auto) / span var(--row-span, 5);
     min-height: 0;
