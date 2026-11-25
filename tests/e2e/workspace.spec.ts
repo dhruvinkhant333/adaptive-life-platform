@@ -835,3 +835,34 @@ test('edit one queued future habit schedule without changing later schedule peri
   await expect(activeHabit.getByText(`Starts ${firstDate}: 4 check-ins per week`)).toBeVisible();
   await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
 });
+
+
+test('Today task actions and heading remain clear at 360px and 375px', async ({ page }) => {
+  const taskTitle = 'Prepare comprehensive revision notes for Operating Systems lecture 5';
+  for (const width of [360, 375]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const capture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+    await capture.fill(taskTitle);
+    await capture.press('Enter');
+
+    const taskRow = page.locator('.alp-daily-row').filter({ hasText: taskTitle });
+    await expect(taskRow).toHaveCount(1);
+    const startFocus = taskRow.locator('.focus-task-start');
+    const focusList = taskRow.locator('.focus-task-toggle');
+    await expect(startFocus).toHaveAttribute('aria-label', `Start focus on ${taskTitle}`);
+    await expect(focusList).toHaveAttribute('aria-label', `Add ${taskTitle} to today's Focus list`);
+    await expect(taskRow.locator('.focus-task-start span')).toBeHidden();
+    await expect(taskRow.locator('.focus-task-toggle span')).toBeHidden();
+    await focusList.click();
+    await expect(focusList).toHaveAttribute('aria-label', `Remove ${taskTitle} from today's Focus list`);
+
+    const rowMetrics = await taskRow.evaluate((row) => ({
+      copyWidth: row.querySelector('.alp-daily-row-copy')!.getBoundingClientRect().width,
+      focusButtonWidth: row.querySelector('.focus-task-toggle')!.getBoundingClientRect().width,
+    }));
+    expect(rowMetrics.copyWidth).toBeGreaterThanOrEqual(140);
+    expect(rowMetrics.focusButtonWidth).toBeCloseTo(30, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
