@@ -520,6 +520,8 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
 @media (max-width: 640px) {
   .focus-task-start { width: 30px; min-width: 30px; padding: 0; }
   .focus-task-start span { display: none; }
+  .focus-task-toggle { width: 30px; min-width: 30px; padding: 0; }
+  .focus-task-toggle span { display: none; }
 
   .planning-tabs { width: 100%; box-sizing: border-box; scrollbar-width: none; }
   .planning-tabs::-webkit-scrollbar { display: none; }
@@ -1977,7 +1979,10 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   .alp-capture-shortcuts button { padding: 0 7px; }
   .alp-capture-shortcuts .alp-advanced-add { margin-left: 0; }
   .alp-daily-plan { padding: 14px 13px 0; }
-  .alp-daily-row { min-height: 53px; gap: 7px; }
+  .alp-section-heading { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  .alp-daily-summary { justify-items: start; }
+  .alp-show-completed { white-space: nowrap; }
+  .alp-daily-row { min-height: 53px; gap: 6px; }
   .alp-entry-symbol { width: 24px; height: 24px; }
   .alp-entry-kind { padding: 3px 5px; font-size: 7px; }
   .alp-dashboard-side-column { grid-template-columns: minmax(0, 1fr); }
