@@ -296,8 +296,8 @@ test('Today keeps focus markers inside the same task list and shares them across
     await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
     await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from today's Focus list` })).toHaveAttribute('aria-pressed', 'true');
   }
-  await restoredTasks.getByRole('button', { name: 'Remove Focus A from today's Focus list' }).click();
-  await expect(restoredTasks.getByRole('button', { name: 'Add Focus A to today's Focus list' })).toBeVisible();
+  await restoredTasks.getByRole('button', { name: "Remove Focus A from today's Focus list" }).click();
+  await expect(restoredTasks.getByRole('button', { name: "Add Focus A to today's Focus list" })).toBeVisible();
 });
 
 test('non-today Focus controls cannot alter today’s existing marker', async ({ page }) => {
