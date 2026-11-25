@@ -838,8 +838,8 @@ test('edit one queued future habit schedule without changing later schedule peri
 
 
 test('Today task actions and heading remain clear at 360px and 375px', async ({ page }) => {
-  const taskTitle = 'Prepare comprehensive revision notes for Operating Systems lecture 5';
   for (const width of [360, 375]) {
+    const taskTitle = `Prepare comprehensive revision notes for Operating Systems lecture 5 at ${width}px`;
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/');
     const capture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
@@ -863,6 +863,22 @@ test('Today task actions and heading remain clear at 360px and 375px', async ({ 
     }));
     expect(rowMetrics.copyWidth).toBeGreaterThanOrEqual(140);
     expect(rowMetrics.focusButtonWidth).toBeCloseTo(30, 0);
+
+    const heading = page.locator('.alp-section-heading');
+    const headingMetrics = await heading.evaluate((element) => {
+      const title = element.children.item(0)!.getBoundingClientRect();
+      const summary = element.children.item(1)!.getBoundingClientRect();
+      const showCompleted = element.querySelector('.alp-show-completed')!.getBoundingClientRect();
+      return {
+        overlap: title.left < summary.right && title.right > summary.left && title.top < summary.bottom && title.bottom > summary.top,
+        summaryRight: summary.right,
+        headerRight: element.getBoundingClientRect().right,
+        showCompletedWidth: showCompleted.width,
+      };
+    });
+    expect(headingMetrics.overlap).toBe(false);
+    expect(headingMetrics.summaryRight).toBeLessThanOrEqual(headingMetrics.headerRight + 1);
+    expect(headingMetrics.showCompletedWidth).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
