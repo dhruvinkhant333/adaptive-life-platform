@@ -330,7 +330,7 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
   const disabledMarker = otherDateRegion.getByRole('button', { name: "Add Future task cannot be focused to today's Focus list", exact: true });
   await expect(disabledMarker).toBeDisabled();
-  await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
+  await expect(disabledMarker).toHaveAttribute('aria-description', 'The Focus list can only be changed while viewing today');
   await disabledMarker.dispatchEvent('click');
 
   await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
