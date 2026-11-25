@@ -328,7 +328,7 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
   const otherDateRegion = page.getByRole('region', { name: 'Daily plan', exact: true });
   await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
-  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Add Future task cannot be focused to today's Focus list', exact: true });
+  const disabledMarker = otherDateRegion.getByRole('button', { name: "Add Future task cannot be focused to today's Focus list", exact: true });
   await expect(disabledMarker).toBeDisabled();
   await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
   await disabledMarker.dispatchEvent('click');
