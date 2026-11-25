@@ -321,8 +321,8 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await addTask('Future task cannot be focused', dates.tomorrow);
 
   const todayRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
-  await todayRegion.getByRole('button', { name: 'Add Today focus stays selected to today's Focus list', exact: true }).click();
-  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from today's Focus list', exact: true });
+  await todayRegion.getByRole('button', { name: "Add Today focus stays selected to today's Focus list", exact: true }).click();
+  const todayMarker = todayRegion.getByRole('button', { name: "Remove Today focus stays selected from today's Focus list", exact: true });
   await expect(todayMarker).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
@@ -334,7 +334,7 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await disabledMarker.dispatchEvent('click');
 
   await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from today's Focus list', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: "Remove Today focus stays selected from today's Focus list", exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
