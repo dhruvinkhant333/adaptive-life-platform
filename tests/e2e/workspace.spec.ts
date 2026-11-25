@@ -284,9 +284,9 @@ test('Today keeps focus markers inside the same task list and shares them across
   await expect(page.getByRole('region', { name: 'Today’s Focus' })).toHaveCount(0);
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
     await expect(todayTasks.getByRole('link', { name: title })).toBeVisible();
-    const marker = todayTasks.getByRole('button', { name: `Mark ${title} as focus` });
+    const marker = todayTasks.getByRole('button', { name: `Add ${title} to today's Focus list` });
     await marker.click();
-    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+    await expect(todayTasks.getByRole('button', { name: `Remove ${title} from today's Focus list` })).toHaveAttribute('aria-pressed', 'true');
   }
 
   await page.getByLabel('Experience preset').selectOption('analyst');
@@ -294,10 +294,10 @@ test('Today keeps focus markers inside the same task list and shares them across
   const restoredTasks = page.getByRole('region', { name: 'Today’s tasks', exact: true });
   for (const title of ['Focus A', 'Focus B', 'Focus C', 'Focus D']) {
     await expect(restoredTasks.getByRole('link', { name: title })).toBeVisible();
-    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from focus` })).toHaveAttribute('aria-pressed', 'true');
+    await expect(restoredTasks.getByRole('button', { name: `Remove ${title} from today's Focus list` })).toHaveAttribute('aria-pressed', 'true');
   }
-  await restoredTasks.getByRole('button', { name: 'Remove Focus A from focus' }).click();
-  await expect(restoredTasks.getByRole('button', { name: 'Mark Focus A as focus' })).toBeVisible();
+  await restoredTasks.getByRole('button', { name: "Remove Focus A from today's Focus list" }).click();
+  await expect(restoredTasks.getByRole('button', { name: "Add Focus A to today's Focus list" })).toBeVisible();
 });
 
 test('non-today Focus controls cannot alter today’s existing marker', async ({ page }) => {
@@ -321,20 +321,20 @@ test('non-today Focus controls cannot alter today’s existing marker', async ({
   await addTask('Future task cannot be focused', dates.tomorrow);
 
   const todayRegion = page.getByRole('region', { name: 'Today’s tasks', exact: true });
-  await todayRegion.getByRole('button', { name: 'Mark Today focus stays selected as focus', exact: true }).click();
-  const todayMarker = todayRegion.getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true });
+  await todayRegion.getByRole('button', { name: "Add Today focus stays selected to today's Focus list", exact: true }).click();
+  const todayMarker = todayRegion.getByRole('button', { name: "Remove Today focus stays selected from today's Focus list", exact: true });
   await expect(todayMarker).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByRole('gridcell', { name: new RegExp(dates.tomorrowLabel) }).click();
   const otherDateRegion = page.getByRole('region', { name: 'Daily plan', exact: true });
   await expect(otherDateRegion.getByRole('heading', { name: 'Daily plan', exact: true })).toBeVisible();
-  const disabledMarker = otherDateRegion.getByRole('button', { name: 'Mark Future task cannot be focused as focus', exact: true });
+  const disabledMarker = otherDateRegion.getByRole('button', { name: "Add Future task cannot be focused to today's Focus list", exact: true });
   await expect(disabledMarker).toBeDisabled();
-  await expect(disabledMarker).toHaveAttribute('aria-description', 'Focus markers can only be changed while viewing today');
+  await expect(disabledMarker).toHaveAttribute('aria-description', 'The Focus list can only be changed while viewing today');
   await disabledMarker.dispatchEvent('click');
 
   await page.locator('.alp-calendar-footer').getByRole('button', { name: 'Today', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: 'Remove Today focus stays selected from focus', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('region', { name: 'Today’s tasks', exact: true }).getByRole('button', { name: "Remove Today focus stays selected from today's Focus list", exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Quick Add closes through supported paths and can reopen for repeated submissions', async ({ page }) => {
@@ -834,4 +834,51 @@ test('edit one queued future habit schedule without changing later schedule peri
   await expect(page.getByRole('status')).toContainText(`Scheduled rule replaced for ${firstDate}.`);
   await expect(activeHabit.getByText(`Starts ${firstDate}: 4 check-ins per week`)).toBeVisible();
   await expect(activeHabit.getByText(`Starts ${laterDate}: 5 check-ins per week`)).toBeVisible();
+});
+
+
+test('Today task actions and heading remain clear at 360px and 375px', async ({ page }) => {
+  for (const width of [360, 375]) {
+    const taskTitle = `Prepare comprehensive revision notes for Operating Systems lecture 5 at ${width}px`;
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const capture = page.getByRole('textbox', { name: 'Quick capture task', exact: true });
+    await capture.fill(taskTitle);
+    await capture.press('Enter');
+
+    const taskRow = page.locator('.alp-daily-row').filter({ hasText: taskTitle });
+    await expect(taskRow).toHaveCount(1);
+    const startFocus = taskRow.locator('.focus-task-start');
+    const focusList = taskRow.locator('.focus-task-toggle');
+    await expect(startFocus).toHaveAttribute('aria-label', `Start focus on ${taskTitle}`);
+    await expect(focusList).toHaveAttribute('aria-label', `Add ${taskTitle} to today's Focus list`);
+    await expect(taskRow.locator('.focus-task-start span')).toBeHidden();
+    await expect(taskRow.locator('.focus-task-toggle span')).toBeHidden();
+    await focusList.click();
+    await expect(focusList).toHaveAttribute('aria-label', `Remove ${taskTitle} from today's Focus list`);
+
+    const rowMetrics = await taskRow.evaluate((row) => ({
+      copyWidth: row.querySelector('.alp-daily-row-copy')!.getBoundingClientRect().width,
+      focusButtonWidth: row.querySelector('.focus-task-toggle')!.getBoundingClientRect().width,
+    }));
+    expect(rowMetrics.copyWidth).toBeGreaterThanOrEqual(140);
+    expect(rowMetrics.focusButtonWidth).toBeCloseTo(30, 0);
+
+    const heading = page.locator('.alp-section-heading');
+    const headingMetrics = await heading.evaluate((element) => {
+      const title = element.children.item(0)!.getBoundingClientRect();
+      const summary = element.children.item(1)!.getBoundingClientRect();
+      const showCompleted = element.querySelector('.alp-show-completed')!.getBoundingClientRect();
+      return {
+        overlap: title.left < summary.right && title.right > summary.left && title.top < summary.bottom && title.bottom > summary.top,
+        summaryRight: summary.right,
+        headerRight: element.getBoundingClientRect().right,
+        showCompletedWidth: showCompleted.width,
+      };
+    });
+    expect(headingMetrics.overlap).toBe(false);
+    expect(headingMetrics.summaryRight).toBeLessThanOrEqual(headingMetrics.headerRight + 1);
+    expect(headingMetrics.showCompletedWidth).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });
