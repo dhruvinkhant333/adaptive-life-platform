@@ -1979,7 +1979,7 @@ input[type='checkbox'] { width: 15px; height: 15px; accent-color: var(--accent);
   .alp-section-heading { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
   .alp-daily-summary { justify-items: start; }
   .alp-show-completed { white-space: nowrap; }
-  .alp-daily-row { min-height: 53px; gap: 7px; }
+  .alp-daily-row { min-height: 53px; gap: 6px; }
   .alp-entry-symbol { width: 24px; height: 24px; }
   .alp-entry-kind { padding: 3px 5px; font-size: 7px; }
   .alp-dashboard-side-column { grid-template-columns: minmax(0, 1fr); }
