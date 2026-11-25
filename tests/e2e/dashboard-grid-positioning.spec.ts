@@ -34,9 +34,10 @@ test('desktop dashboard honors the saved 12-column widget coordinates', async ({
       columnStart: expected.column,
       columnEnd: expected.span,
     });
+    await expect.poll(() => widget.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(300);
   }
 
-  const gridColumns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length);
+  const gridColumns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.trim().split(' ').filter(Boolean).length);
   expect(gridColumns).toBe(12);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
 });
